@@ -198,7 +198,6 @@ fun MainScreen(
                 onSyncPersonalApi = { key ->
                     vm.syncWithGarminPersonalApi(key)
                 },
-                onToggleDemoMode = { vm.toggleDemoMode(it) },
                 onSaveGeminiConfig = { key, model ->
                     vm.saveGeminiConfig(key, model)
                 },

@@ -920,7 +920,7 @@ private fun TrainingPlanSubTab(
                             color = TextPrimary,
                         )
                         Text(
-                            text = "${state.dailySuggestions.size} flexible Optionen · Laufen & Rennrad",
+                            text = "${state.dailySuggestions.size} flexible Optionen · Laufen, Rennrad & Kraft",
                             fontSize = 11.sp,
                             color = TextSecondary,
                         )
@@ -3414,8 +3414,11 @@ private fun DailySuggestionsCard(
     onUpdateCyclingFtp: (Int) -> Unit = {},
 ) {
     val activeSport = state.dailySuggestionSport
-    val isCyclingSport = activeSport == DailySuggestionSport.CYCLING
-    val headerAccent = if (isCyclingSport) ReadinessGreen else EpixEmerald
+    val headerAccent = when (activeSport) {
+        DailySuggestionSport.CYCLING -> ReadinessGreen
+        DailySuggestionSport.STRENGTH -> HrvViolet
+        DailySuggestionSport.RUNNING -> EpixEmerald
+    }
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -3433,14 +3436,16 @@ private fun DailySuggestionsCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Trainingsvorschläge für heute", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     Text(
-                        text = if (isCyclingSport) {
-                            if (state.cyclingGuidanceMode == CyclingGuidanceMode.POWER) {
-                                "3 Rad-Einheiten · Watt (FTP ${state.cyclingFtpWatts} W)"
-                            } else {
-                                "3 Rad-Einheiten inkl. −5 bpm Rad-HF Offset"
+                        text = when (activeSport) {
+                            DailySuggestionSport.CYCLING -> {
+                                if (state.cyclingGuidanceMode == CyclingGuidanceMode.POWER) {
+                                    "3 Rad-Einheiten · Watt (FTP ${state.cyclingFtpWatts} W)"
+                                } else {
+                                    "3 Rad-Einheiten inkl. −5 bpm Rad-HF Offset"
+                                }
                             }
-                        } else {
-                            "Wähle eine Lauf-Einheit für heute"
+                            DailySuggestionSport.STRENGTH -> "3 geführte Kraft- & Mobility-Routinen"
+                            DailySuggestionSport.RUNNING -> "Wähle eine Lauf-Einheit für heute"
                         },
                         fontSize = 11.sp,
                         color = TextSecondary,
@@ -3457,7 +3462,7 @@ private fun DailySuggestionsCard(
                 }
             }
 
-            // Kompakter Sportart-Umschalter: Laufen | Rennrad
+            // Kompakter Sportart-Umschalter: Laufen | Rennrad | Kraft
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = SurfaceCardElevated,
@@ -3471,11 +3476,15 @@ private fun DailySuggestionsCard(
                 ) {
                     DailySuggestionSport.entries.forEach { sport ->
                         val isSelected = activeSport == sport
-                        val sportColor = if (sport == DailySuggestionSport.CYCLING) ReadinessGreen else GarminCyan
-                        val sportIcon = if (sport == DailySuggestionSport.CYCLING) {
-                            Icons.AutoMirrored.Rounded.DirectionsBike
-                        } else {
-                            Icons.AutoMirrored.Rounded.DirectionsRun
+                        val sportColor = when (sport) {
+                            DailySuggestionSport.CYCLING -> ReadinessGreen
+                            DailySuggestionSport.STRENGTH -> HrvViolet
+                            DailySuggestionSport.RUNNING -> GarminCyan
+                        }
+                        val sportIcon = when (sport) {
+                            DailySuggestionSport.CYCLING -> Icons.AutoMirrored.Rounded.DirectionsBike
+                            DailySuggestionSport.STRENGTH -> Icons.Rounded.FitnessCenter
+                            DailySuggestionSport.RUNNING -> Icons.AutoMirrored.Rounded.DirectionsRun
                         }
                         Surface(
                             shape = RoundedCornerShape(9.dp),
@@ -3486,7 +3495,7 @@ private fun DailySuggestionsCard(
                                 .clickable { onSelectSport(sport) },
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 8.dp),
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -3494,14 +3503,16 @@ private fun DailySuggestionsCard(
                                     imageVector = sportIcon,
                                     contentDescription = null,
                                     tint = if (isSelected) sportColor else TextSecondary,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = sport.label,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) TextPrimary else TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -3551,15 +3562,18 @@ private fun DailySuggestionsCard(
                 }
             }
 
-            if (isCyclingSport) {
-                CyclingGuidanceSelector(
+            when (activeSport) {
+                DailySuggestionSport.CYCLING -> CyclingGuidanceSelector(
                     cyclingGuidanceMode = state.cyclingGuidanceMode,
                     ftpWatts = state.cyclingFtpWatts,
                     onSelectMode = onSelectCyclingGuidanceMode,
                     onUpdateFtp = onUpdateCyclingFtp,
                 )
-            } else {
-                GuidanceModeSelector(guidanceMode = state.targetGuidanceMode, onSelectGuidanceMode = onSelectGuidanceMode)
+                DailySuggestionSport.RUNNING -> GuidanceModeSelector(
+                    guidanceMode = state.targetGuidanceMode,
+                    onSelectGuidanceMode = onSelectGuidanceMode,
+                )
+                DailySuggestionSport.STRENGTH -> Unit
             }
         }
     }
@@ -4851,7 +4865,6 @@ private fun WorkoutStepRow(
 fun ApiAndWatchSettingsTab(
     state: GarminDashboardState,
     onSyncPersonalApi: (String) -> Unit,
-    onToggleDemoMode: (Boolean) -> Unit,
     onSaveGeminiConfig: (String, String) -> Unit = { _, _ -> },
     onSaveIntervalsConfig: (String, String) -> Unit = { _, _ -> },
     onFetchGeminiModels: (String) -> Unit = {},
@@ -5387,7 +5400,7 @@ fun ApiAndWatchSettingsTab(
             }
         }
 
-        // 5. Demo Mode & Local SQLite Database Card
+        // 5. Local SQLite Database Card
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = SurfaceCard,
@@ -5396,29 +5409,12 @@ fun ApiAndWatchSettingsTab(
                 .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
         ) {
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Demo-Modus",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary,
-                        )
-                        Text(
-                            text = "90-Tage-Beispieldaten zum Testen",
-                            fontSize = 12.sp,
-                            color = TextSecondary,
-                        )
-                    }
-                    Switch(
-                        checked = state.apiConfig.useDemoData,
-                        onCheckedChange = onToggleDemoMode,
-                    )
-                }
+                Text(
+                    text = "Lokale Datenbank",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                )
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),

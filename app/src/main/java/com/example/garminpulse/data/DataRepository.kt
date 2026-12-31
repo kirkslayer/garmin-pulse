@@ -18,34 +18,6 @@ class GarminPulseRepository(private val context: Context) {
     private val apiClient = GarminPersonalApiClient()
     private val intervalsClient = IntervalsIcuClient()
 
-    fun ensureSeeded() {
-        val cfg = getApiConfig()
-        // Only seed synthetic demo data if no Personal API Key is configured and Demo Mode is explicitly active
-        if (!cfg.useDemoData || cfg.personalApiKey.isNotBlank()) return
-
-        val (healthCount, activityCount, workoutCount) = db.getDatabaseStats()
-        if (healthCount == 0) {
-            val demoHealth = GarminDemoDataGenerator.generate90DaysHealthHistory()
-            db.upsertDailyHealthList(demoHealth)
-        }
-        if (activityCount == 0) {
-            val demoActivities = GarminDemoDataGenerator.generateDemoActivities()
-            db.upsertActivities(demoActivities)
-        }
-        if (workoutCount == 0) {
-            val health = db.getAllDailyHealth()
-            val activities = db.getAllActivities()
-            val today = health.firstOrNull() ?: GarminDemoDataGenerator.generate90DaysHealthHistory().first()
-            val initialWorkout = AiCoachEngine.generatePersonalizedWorkout(
-                todayHealth = today,
-                history = health,
-                recentActivities = activities,
-                focus = AiCoachEngine.TrainingFocus.AUTO_READINESS,
-            )
-            db.upsertWorkout(initialWorkout)
-        }
-    }
-
     fun getApiConfig(): ApiConnectionConfig {
         return ApiConnectionConfig(
             personalApiKey = prefs.getString("personal_api_key", "") ?: "",
@@ -55,7 +27,6 @@ class GarminPulseRepository(private val context: Context) {
             geminiModel = prefs.getString("gemini_model", "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite",
             intervalsAthleteId = prefs.getString("intervals_athlete_id", "") ?: "",
             intervalsApiKey = prefs.getString("intervals_api_key", "") ?: "",
-            useDemoData = prefs.getBoolean("use_demo_data", false),
             watchModel = prefs.getString("watch_model", "Garmin epix Pro (Gen 2) Sapphire")
                 ?: "Garmin epix Pro (Gen 2) Sapphire",
             lastSyncTimestamp = prefs.getLong("last_sync_ts", System.currentTimeMillis()),
@@ -71,7 +42,6 @@ class GarminPulseRepository(private val context: Context) {
             .putString("gemini_model", config.geminiModel.trim())
             .putString("intervals_athlete_id", config.intervalsAthleteId.trim())
             .putString("intervals_api_key", config.intervalsApiKey.trim())
-            .putBoolean("use_demo_data", config.useDemoData)
             .putString("watch_model", config.watchModel)
             .putLong("last_sync_ts", config.lastSyncTimestamp)
             .apply()
@@ -155,7 +125,7 @@ class GarminPulseRepository(private val context: Context) {
     ): StructuredWorkout {
         val health = db.getAllDailyHealth()
         val activities = db.getAllActivities()
-        val today = health.firstOrNull() ?: GarminDemoDataGenerator.generate90DaysHealthHistory().first()
+        val today = health.firstOrNull() ?: DailyHealthSummary.empty()
         val workout = AiCoachEngine.generatePersonalizedWorkout(
             todayHealth = today,
             history = health,
@@ -513,11 +483,6 @@ class GarminPulseRepository(private val context: Context) {
         var syncedHealthCount = 0
         var syncedActCount = 0
 
-        // Only clear database when transitioning from Demo Mode to Live Data, NOT during normal incremental syncs!
-        if (currentConfig.useDemoData) {
-            db.clearWorkoutsAndDemoActivities()
-        }
-
         if (fetchedActivities.isNotEmpty()) {
             db.upsertActivities(fetchedActivities)
             syncedActCount = fetchedActivities.size
@@ -573,7 +538,6 @@ class GarminPulseRepository(private val context: Context) {
                 personalApiKey = personalApiKey,
                 bearerToken = bearerToken,
                 tokenExpiresAtMillis = tokenExpiresAt,
-                useDemoData = false,
                 lastSyncTimestamp = System.currentTimeMillis(),
             )
         )
@@ -684,12 +648,5 @@ class GarminPulseRepository(private val context: Context) {
         return fitFileRes.map { file ->
             "✓ .FIT-Workout in Downloads gespeichert (${file.name})! Kopiere die Datei per USB in GARMIN/NewFiles auf der epix Pro."
         }
-    }
-
-    fun resetAndReloadDemoData() {
-        val demoHealth = GarminDemoDataGenerator.generate90DaysHealthHistory()
-        val demoActivities = GarminDemoDataGenerator.generateDemoActivities()
-        db.upsertDailyHealthList(demoHealth)
-        db.upsertActivities(demoActivities)
     }
 }

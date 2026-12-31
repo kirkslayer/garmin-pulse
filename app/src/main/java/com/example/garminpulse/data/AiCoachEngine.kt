@@ -360,6 +360,101 @@ object AiCoachEngine {
         val (z3Min, z3Max) = getGarminHrZoneRange(3, todayHealth.hrZoneFloors, todayHealth.maxHrConfigured)
         val (z4Min, z4Max) = getGarminHrZoneRange(4, todayHealth.hrZoneFloors, todayHealth.maxHrConfigured)
 
+        if (sport == DailySuggestionSport.STRENGTH) {
+            fun makeStrength(
+                idx: Int,
+                title: String,
+                focusCategory: String,
+                template: ManualWorkoutTemplate,
+                rounds: Int,
+                load: Int,
+                reasoning: String,
+            ): StructuredWorkout {
+                val steps = buildDetailedStrengthSteps(
+                    template = template,
+                    rounds = rounds,
+                    floors = todayHealth.hrZoneFloors,
+                    maxHr = todayHealth.maxHrConfigured,
+                )
+                val actualMin = (steps.sumOf { it.durationSeconds } / 60).coerceAtLeast(15)
+                return StructuredWorkout(
+                    id = "sug-str-$idx-${UUID.randomUUID().toString().take(6)}",
+                    createdAt = nowStr,
+                    targetDate = todayStr,
+                    title = title,
+                    sportType = "STRENGTH_TRAINING",
+                    focusCategory = focusCategory,
+                    readinessAssessment = primary.readinessAssessment,
+                    coachReasoning = reasoning,
+                    estimatedTrainingLoad = load,
+                    estimatedDurationMinutes = actualMin,
+                    steps = steps,
+                )
+            }
+
+            return if (isRecoveryNeeded) {
+                listOf(
+                    makeStrength(
+                        idx = 1,
+                        title = "Mobility & Hüft-Stabilität",
+                        focusCategory = "Kraft · Mobility",
+                        template = ManualWorkoutTemplate.STRENGTH_MOBILITY,
+                        rounds = 2,
+                        load = 20,
+                        reasoning = "Sanfte Mobilisation für Hüfte, Brustwirbelsäule und Fußkontrolle – ideal als aktive Regeneration ohne Ermüdung.",
+                    ),
+                    makeStrength(
+                        idx = 2,
+                        title = "Core & LWS-Stabilität (Leicht)",
+                        focusCategory = "Kraft · Core",
+                        template = ManualWorkoutTemplate.STRENGTH_CORE,
+                        rounds = 2,
+                        load = 22,
+                        reasoning = "Zwei kontrollierte Runden für tiefe Rumpf- und LWS-Stabilität – gelenkschonend und ohne hohe Herz-Kreislauf-Last.",
+                    ),
+                    makeStrength(
+                        idx = 3,
+                        title = "Beinkraft & Stabilität (Leicht)",
+                        focusCategory = "Kraft · Beine",
+                        template = ManualWorkoutTemplate.STRENGTH_LEGS,
+                        rounds = 2,
+                        load = 28,
+                        reasoning = "Dosierte einbeinige Kraft- und Sehnenarbeit (2 Runden) – nur wählen, wenn sich die Beine frisch anfühlen.",
+                    ),
+                )
+            } else {
+                listOf(
+                    makeStrength(
+                        idx = 1,
+                        title = "Core & LWS-Stabilität",
+                        focusCategory = "Kraft · Core",
+                        template = ManualWorkoutTemplate.STRENGTH_CORE,
+                        rounds = 3,
+                        load = 30,
+                        reasoning = "Kräftigt die tiefe Rumpfmuskulatur, stabilisiert Becken und Lendenwirbelsäule und unterstützt eine ökonomische Haltung.",
+                    ),
+                    makeStrength(
+                        idx = 2,
+                        title = "Beinkraft & Lauf-/Rad-Stabilität",
+                        focusCategory = "Kraft · Beine",
+                        template = ManualWorkoutTemplate.STRENGTH_LEGS,
+                        rounds = 3,
+                        load = 38,
+                        reasoning = "Einbeinige Kraft- und Achillessehnen-Routine (Split Squats, Single-Leg RDL, Wadenheben & Clamshells) für mehr Vortrieb und Verletzungsprophylaxe.",
+                    ),
+                    makeStrength(
+                        idx = 3,
+                        title = "Mobility & Hüft-Stabilität",
+                        focusCategory = "Kraft · Mobility",
+                        template = ManualWorkoutTemplate.STRENGTH_MOBILITY,
+                        rounds = 2,
+                        load = 20,
+                        reasoning = "Löst feste Hüftbeuger, verbessert die BWS-Rotation und aktiviert Adduktoren sowie Fußgewölbe.",
+                    ),
+                )
+            }
+        }
+
         if (sport == DailySuggestionSport.CYCLING) {
             val (c1Min, c1Max) = cyclingHrRange(1, todayHealth.hrZoneFloors, todayHealth.maxHrConfigured)
             val (c2Min, c2Max) = cyclingHrRange(2, todayHealth.hrZoneFloors, todayHealth.maxHrConfigured)

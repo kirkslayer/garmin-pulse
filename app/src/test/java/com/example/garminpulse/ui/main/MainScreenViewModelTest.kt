@@ -1,9 +1,9 @@
 package com.example.garminpulse.ui.main
 
 import com.example.garminpulse.data.AiCoachEngine
+import com.example.garminpulse.data.DailyHealthSummary
 import com.example.garminpulse.data.DataRepository
 import com.example.garminpulse.data.FitWorkoutEncoder
-import com.example.garminpulse.data.GarminDemoDataGenerator
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertTrue
 import kotlinx.coroutines.flow.Flow
@@ -20,22 +20,19 @@ class MainScreenViewModelTest {
     }
 
     @Test
-    fun demoGenerator_creates90DaysHistoryAndActivities() {
-        val history = GarminDemoDataGenerator.generate90DaysHealthHistory()
-        val activities = GarminDemoDataGenerator.generateDemoActivities()
-        assertEquals(90, history.size)
-        assertTrue(activities.isNotEmpty())
-        assertTrue(history.first().trainingReadinessScore in 1..100)
-    }
-
-    @Test
     fun aiCoachAndFitEncoder_generatesValidGarminFitWorkoutBinary() {
-        val history = GarminDemoDataGenerator.generate90DaysHealthHistory()
-        val activities = GarminDemoDataGenerator.generateDemoActivities()
+        val today = DailyHealthSummary.empty().copy(
+            restingHeartRate = 48,
+            maxHrConfigured = 187,
+            hrZoneFloors = listOf(111, 133, 151, 159, 163),
+            trainingReadinessScore = 80,
+            hrvStatus = "BALANCED",
+            sleepScore = 82,
+        )
         val workout = AiCoachEngine.generatePersonalizedWorkout(
-            todayHealth = history.first(),
-            history = history,
-            recentActivities = activities,
+            todayHealth = today,
+            history = listOf(today),
+            recentActivities = emptyList(),
             focus = AiCoachEngine.TrainingFocus.VO2MAX_INTERVALS,
         )
         assertTrue(workout.steps.size >= 5)

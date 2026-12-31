@@ -128,13 +128,6 @@ class GarminLocalDatabase(context: Context) :
         db.insertWithOnConflict("workouts", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun clearWorkoutsAndDemoActivities() {
-        val db = writableDatabase
-        db.execSQL("DELETE FROM daily_health")
-        db.execSQL("DELETE FROM workouts")
-        db.execSQL("DELETE FROM activities")
-    }
-
     fun getAllWorkouts(): List<StructuredWorkout> {
         val db = readableDatabase
         val result = mutableListOf<StructuredWorkout>()

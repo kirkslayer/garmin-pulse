@@ -12,7 +12,6 @@ import com.example.garminpulse.data.DailyHealthSummary
 import com.example.garminpulse.data.DailySuggestionSport
 import com.example.garminpulse.data.DetailMetricType
 import com.example.garminpulse.data.GarminActivity
-import com.example.garminpulse.data.GarminDemoDataGenerator
 import com.example.garminpulse.data.GarminPulseRepository
 import com.example.garminpulse.data.GeminiCoachClient
 import com.example.garminpulse.data.HeroSectionConfig
@@ -67,6 +66,7 @@ data class GarminDashboardState(
     val dailySuggestionSport: DailySuggestionSport = DailySuggestionSport.RUNNING,
     val runningDailySuggestions: List<StructuredWorkout> = emptyList(),
     val cyclingDailySuggestions: List<StructuredWorkout> = emptyList(),
+    val strengthDailySuggestions: List<StructuredWorkout> = emptyList(),
     val selectedSuggestionIndex: Int = 0,
     val targetGuidanceMode: TargetGuidanceMode = TargetGuidanceMode.HEART_RATE,
     val cyclingGuidanceMode: CyclingGuidanceMode = CyclingGuidanceMode.HEART_RATE,
@@ -100,7 +100,7 @@ data class GarminDashboardState(
     val activeDayHealth: DailyHealthSummary
         get() = healthHistory.getOrNull(selectedDayIndex)
             ?: healthHistory.firstOrNull()
-            ?: GarminDemoDataGenerator.generate90DaysHealthHistory().first()
+            ?: DailyHealthSummary.empty()
 
     val todayHealth: DailyHealthSummary?
         get() = healthHistory.firstOrNull()
@@ -113,10 +113,10 @@ data class GarminDashboardState(
         }
 
     val dailySuggestions: List<StructuredWorkout>
-        get() = if (dailySuggestionSport == DailySuggestionSport.CYCLING) {
-            cyclingDailySuggestions
-        } else {
-            runningDailySuggestions
+        get() = when (dailySuggestionSport) {
+            DailySuggestionSport.CYCLING -> cyclingDailySuggestions
+            DailySuggestionSport.STRENGTH -> strengthDailySuggestions
+            DailySuggestionSport.RUNNING -> runningDailySuggestions
         }
 
     val activeWorkout: StructuredWorkout?
@@ -174,7 +174,6 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
         GarminThemeState.themeMode = initialTheme
         val initialHero = repository.getHeroSectionConfig()
         _state.update { it.copy(heroConfig = initialHero, themeMode = initialTheme) }
-        repository.ensureSeeded()
         val storedCfg = repository.getApiConfig()
         if (storedCfg.geminiModel.isBlank()) {
             val updatedCfg = storedCfg.copy(geminiModel = "gemini-3.5-flash-lite")
@@ -220,7 +219,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
         val rawPlanned = repository.getPlannedWorkouts()
         val restDays = repository.getRestDays()
         val cachedBriefings = repository.getCachedDailyBriefings()
-        val todayHealth = health.firstOrNull() ?: GarminDemoDataGenerator.generate90DaysHealthHistory().first()
+        val todayHealth = health.firstOrNull() ?: DailyHealthSummary.empty()
         var strengthMigrated = false
         val planned = rawPlanned.map { pw ->
             val isLegacyStrength = pw.workout.sportType.uppercase().contains("STRENGTH") && pw.workout.steps.size <= 3
@@ -282,6 +281,14 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
             customGoalNote = repository.getCustomCoachPrompt(),
             thresholdOverrideSecKm = paceOverride,
         )
+        val strengthSuggestions = AiCoachEngine.generateDailySuggestionsForSport(
+            sport = DailySuggestionSport.STRENGTH,
+            todayHealth = todayHealth,
+            history = health,
+            recentActivities = acts,
+            customGoalNote = repository.getCustomCoachPrompt(),
+            thresholdOverrideSecKm = paceOverride,
+        )
         val alignedWkts = wkts.map {
             it.alignWithGarminHrZones(todayHealth.hrZoneFloors, todayHealth.maxHrConfigured)
         }
@@ -293,6 +300,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                 workouts = alignedWkts,
                 runningDailySuggestions = runningSuggestions,
                 cyclingDailySuggestions = cyclingSuggestions,
+                strengthDailySuggestions = strengthSuggestions,
                 apiConfig = cfg,
                 dbStats = stats,
                 customCoachPrompt = repository.getCustomCoachPrompt(),
@@ -883,24 +891,6 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
         }
     }
 
-    fun toggleDemoMode(enabled: Boolean) {
-        val cfg = repository.getApiConfig().copy(useDemoData = enabled)
-        repository.saveApiConfig(cfg)
-        if (enabled) {
-            repository.resetAndReloadDemoData()
-        }
-        reloadFromLocalDb()
-        _state.update {
-            it.copy(
-                statusBannerMessage = if (enabled) {
-                    "90-Tage Demo-Datensatz (Garmin epix Pro Gen 2) aktiviert."
-                } else {
-                    "Live Personal API Modus aktiviert."
-                }
-            )
-        }
-    }
-
     fun saveGeminiConfig(apiKey: String, model: String) {
         val trimmedKey = apiKey.trim()
         val cfg = repository.getApiConfig().copy(geminiApiKey = trimmedKey, geminiModel = model)
@@ -1078,16 +1068,26 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                     )
                     repository.addOrUpdatePlannedWorkout(planned)
                     _state.update { st ->
-                        val isCycling = workout.sportType.uppercase().contains("CYCL")
+                        val stUpper = workout.sportType.uppercase()
+                        val isCycling = stUpper.contains("CYCL") || stUpper.contains("BIKE") || stUpper.contains("RIDE")
+                        val isStrength = stUpper.contains("STRENGTH")
+                        val isRunning = !isCycling && !isStrength
                         st.copy(
-                            runningDailySuggestions = if (isToday && !isCycling) {
+                            runningDailySuggestions = if (isToday && isRunning) {
                                 listOf(workout) + st.runningDailySuggestions.filterNot { it.id == workout.id }.take(2)
                             } else st.runningDailySuggestions,
                             cyclingDailySuggestions = if (isToday && isCycling) {
                                 listOf(workout) + st.cyclingDailySuggestions.filterNot { it.id == workout.id }.take(2)
                             } else st.cyclingDailySuggestions,
+                            strengthDailySuggestions = if (isToday && isStrength) {
+                                listOf(workout) + st.strengthDailySuggestions.filterNot { it.id == workout.id }.take(2)
+                            } else st.strengthDailySuggestions,
                             dailySuggestionSport = if (isToday) {
-                                if (isCycling) DailySuggestionSport.CYCLING else DailySuggestionSport.RUNNING
+                                when {
+                                    isCycling -> DailySuggestionSport.CYCLING
+                                    isStrength -> DailySuggestionSport.STRENGTH
+                                    else -> DailySuggestionSport.RUNNING
+                                }
                             } else st.dailySuggestionSport,
                             selectedSuggestionIndex = 0,
                             plannedWorkouts = repository.getPlannedWorkouts(),
@@ -1139,16 +1139,26 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                     val todayWorkout = alignedWorkouts.firstOrNull { (it.targetDate.ifBlank { todayStr }) == todayStr }
                     val firstTargetDate = plannedList.firstOrNull()?.scheduledDate ?: todayStr
                     _state.update { st ->
-                        val isCyclingToday = todayWorkout?.sportType?.uppercase()?.contains("CYCL") == true
+                        val todayUpper = todayWorkout?.sportType?.uppercase().orEmpty()
+                        val isCyclingToday = todayUpper.contains("CYCL") || todayUpper.contains("BIKE") || todayUpper.contains("RIDE")
+                        val isStrengthToday = todayUpper.contains("STRENGTH")
+                        val isRunningToday = todayWorkout != null && !isCyclingToday && !isStrengthToday
                         st.copy(
-                            runningDailySuggestions = if (todayWorkout != null && !isCyclingToday) {
+                            runningDailySuggestions = if (isRunningToday) {
                                 listOf(todayWorkout) + st.runningDailySuggestions.filterNot { it.id == todayWorkout.id }.take(2)
                             } else st.runningDailySuggestions,
                             cyclingDailySuggestions = if (todayWorkout != null && isCyclingToday) {
                                 listOf(todayWorkout) + st.cyclingDailySuggestions.filterNot { it.id == todayWorkout.id }.take(2)
                             } else st.cyclingDailySuggestions,
+                            strengthDailySuggestions = if (todayWorkout != null && isStrengthToday) {
+                                listOf(todayWorkout) + st.strengthDailySuggestions.filterNot { it.id == todayWorkout.id }.take(2)
+                            } else st.strengthDailySuggestions,
                             dailySuggestionSport = if (todayWorkout != null) {
-                                if (isCyclingToday) DailySuggestionSport.CYCLING else DailySuggestionSport.RUNNING
+                                when {
+                                    isCyclingToday -> DailySuggestionSport.CYCLING
+                                    isStrengthToday -> DailySuggestionSport.STRENGTH
+                                    else -> DailySuggestionSport.RUNNING
+                                }
                             } else st.dailySuggestionSport,
                             selectedSuggestionIndex = if (todayWorkout != null) 0 else st.selectedSuggestionIndex,
                             selectedCalendarDate = firstTargetDate,

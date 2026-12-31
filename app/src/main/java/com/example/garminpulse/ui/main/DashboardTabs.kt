@@ -2438,18 +2438,6 @@ fun MetricDetailHistoryView(
             }
 
             if (metric == DetailMetricType.VO2MAX_LTHR) {
-                val runRiActivities = state.activities.filter { it.polarRunningIndex > 0 }.reversed()
-                if (runRiActivities.size >= 2) {
-                    HistoricalTrendLineChart(
-                        title = "Polar Running Index Verlauf (Laufeffizienz)",
-                        subtitle = "Kombination aus VO2Max & Laufökonomie für jeden Lauf (Polar Skala)",
-                        unit = "RI",
-                        values = runRiActivities.map { it.polarRunningIndex.toFloat() },
-                        dateLabels = runRiActivities.map { it.date.takeLast(5) },
-                        primaryColor = HrvViolet,
-                        valueFormatter = { v -> "RI ${v.roundToInt()}" },
-                    )
-                }
                 HistoricalTrendLineChart(
                     title = "Laktatschwellen-Pace Verlauf (min/km)",
                     subtitle = "Entwicklung deiner Schwellen-Pace bei ${today.lactateThresholdHr} bpm",
@@ -3881,21 +3869,6 @@ private fun HistoricalTrendsTabContent(
                 dateLabels = vo2Slice.map { it.date.takeLast(5) },
                 primaryColor = EpixEmerald,
                 valueFormatter = { v -> String.format(java.util.Locale.GERMANY, "%.1f ml/kg", v) },
-            )
-        }
-
-        val runActsWithRi = state.activities
-            .filter { it.polarRunningIndex > 0 }
-            .sortedBy { it.date }
-        if (runActsWithRi.size >= 2) {
-            HistoricalTrendLineChart(
-                title = "Polar Running Index",
-                subtitle = "Laufeffizienz aus Pace, Steigung & Puls",
-                unit = "RI",
-                values = runActsWithRi.map { it.polarRunningIndex.toFloat() },
-                dateLabels = runActsWithRi.map { it.date.takeLast(5) },
-                primaryColor = HrvViolet,
-                valueFormatter = { v -> "RI ${v.roundToInt()}" },
             )
         }
 

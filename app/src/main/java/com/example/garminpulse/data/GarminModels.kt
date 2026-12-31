@@ -219,6 +219,38 @@ data class DailyHealthSummary(
 
     val formattedStressQualifier: String
         get() = formatGarminStressQualifier(stressQualifier, stressAvg)
+
+    companion object {
+        fun empty(date: String = LocalDate.now().toString()): DailyHealthSummary = DailyHealthSummary(
+            date = date,
+            steps = 0,
+            restingHeartRate = 0,
+            minHeartRate = 0,
+            maxHeartRate = 0,
+            hrvNightlyAvg = 0,
+            hrvWeeklyAvg = 0,
+            hrvStatus = "",
+            sleepScore = 0,
+            sleepDurationMinutes = 0,
+            deepSleepMinutes = 0,
+            lightSleepMinutes = 0,
+            remSleepMinutes = 0,
+            awakeMinutes = 0,
+            sleepStartTimeLocal = "",
+            sleepMidTimeLocal = "",
+            sleepEndTimeLocal = "",
+            bodyBatteryHigh = 0,
+            bodyBatteryLow = 0,
+            bodyBatteryCurrent = 0,
+            stressAvg = 0,
+            activeCalories = 0,
+            totalCalories = 0,
+            vo2MaxRunning = 0f,
+            trainingReadinessScore = 0,
+            acuteLoad = 0,
+            chronicLoad = 0,
+        )
+    }
 }
 
 /**
@@ -397,6 +429,7 @@ enum class TargetGuidanceMode(val label: String, val shortLabel: String, val des
 enum class DailySuggestionSport(val label: String) {
     RUNNING("Laufen"),
     CYCLING("Rennrad"),
+    STRENGTH("Kraft"),
 }
 
 @Serializable
@@ -812,7 +845,6 @@ data class ApiConnectionConfig(
     val geminiModel: String = "gemini-3.5-flash-lite",
     val intervalsAthleteId: String = "",
     val intervalsApiKey: String = "",
-    val useDemoData: Boolean = false,
     val watchModel: String = "Garmin epix Pro (Gen 2) Sapphire",
     val lastSyncTimestamp: Long = 0L,
 )
