@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Mountain Silhouette -->
+    <path
+        android:fillColor="#16263E"
+        android:pathData="M18,74 L38,47 L52,60 L73,34 L90,74 Z" />
+
+    <!-- Mountain Ridge Highlights -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00AAFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M18,74 L38,47 L52,60 L73,34 L90,74" />
+
+    <!-- Dynamic Pace & ECG Ribbon (Glow) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3300D2FF"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M18,72 L32,72 L40,63 L47,79 L55,50 L63,73 L71,69 L90,69" />
+
+    <!-- Dynamic Pace & ECG Ribbon (Cyan Core) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00D2FF"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M18,72 L32,72 L40,63 L47,79 L55,50 L63,73 L71,69 L90,69" />
+
+    <!-- Inner White Speed Accent Line -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M18,72 L32,72 L40,63 L47,79 L55,50 L63,73 L71,69 L90,69" />
+
+    <!-- Summit Flag / Peak -->
+    <path
+        android:fillColor="#00E676"
+        android:strokeColor="#00E676"
+        android:strokeWidth="1"
+        android:strokeLineCap="round"
+        android:pathData="M73,34 L73,28 M73,28 L79,31 L73,33 Z" />
+
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M73,34 A2,2 0 1,0 73.01,34 Z" />
+
+</vector>

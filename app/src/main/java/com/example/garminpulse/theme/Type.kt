@@ -1,0 +1,34 @@
+package com.example.garminpulse.theme
+
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+
+// Set of Material typography styles to start with
+val Typography =
+  Typography(
+    displayLarge = TextStyle(letterSpacing = 0.sp),
+    displayMedium = TextStyle(letterSpacing = 0.sp),
+    displaySmall = TextStyle(letterSpacing = 0.sp),
+    headlineLarge = TextStyle(letterSpacing = 0.sp),
+    headlineMedium = TextStyle(letterSpacing = 0.sp),
+    headlineSmall = TextStyle(letterSpacing = 0.sp),
+    titleLarge = TextStyle(letterSpacing = 0.sp),
+    titleMedium = TextStyle(letterSpacing = 0.sp),
+    titleSmall = TextStyle(letterSpacing = 0.sp),
+    bodyLarge =
+      TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.sp,
+      ),
+    bodyMedium = TextStyle(letterSpacing = 0.sp),
+    bodySmall = TextStyle(letterSpacing = 0.sp),
+    labelLarge = TextStyle(letterSpacing = 0.sp),
+    labelMedium = TextStyle(letterSpacing = 0.sp),
+    labelSmall = TextStyle(letterSpacing = 0.sp),
+  )
