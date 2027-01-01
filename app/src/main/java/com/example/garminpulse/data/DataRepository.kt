@@ -17,6 +17,7 @@ class GarminPulseRepository(private val context: Context) {
     private val db = GarminLocalDatabase(context)
     private val apiClient = GarminPersonalApiClient()
     private val intervalsClient = IntervalsIcuClient()
+    private val syncServerClient = SyncServerClient()
 
     fun getApiConfig(): ApiConnectionConfig {
         return ApiConnectionConfig(
@@ -27,6 +28,8 @@ class GarminPulseRepository(private val context: Context) {
             geminiModel = prefs.getString("gemini_model", "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite",
             intervalsAthleteId = prefs.getString("intervals_athlete_id", "") ?: "",
             intervalsApiKey = prefs.getString("intervals_api_key", "") ?: "",
+            syncServerUrl = prefs.getString("sync_server_url", "") ?: "",
+            syncServerToken = prefs.getString("sync_server_token", "") ?: "",
             watchModel = prefs.getString("watch_model", "Garmin epix Pro (Gen 2) Sapphire")
                 ?: "Garmin epix Pro (Gen 2) Sapphire",
             lastSyncTimestamp = prefs.getLong("last_sync_ts", System.currentTimeMillis()),
@@ -42,9 +45,17 @@ class GarminPulseRepository(private val context: Context) {
             .putString("gemini_model", config.geminiModel.trim())
             .putString("intervals_athlete_id", config.intervalsAthleteId.trim())
             .putString("intervals_api_key", config.intervalsApiKey.trim())
+            .putString("sync_server_url", config.syncServerUrl.trim())
+            .putString("sync_server_token", config.syncServerToken.trim())
             .putString("watch_model", config.watchModel)
             .putLong("last_sync_ts", config.lastSyncTimestamp)
             .apply()
+    }
+
+    fun getPlanUpdatedAt(): Long = prefs.getLong("plan_updated_at", 0L)
+
+    private fun bumpPlanUpdatedAt() {
+        prefs.edit().putLong("plan_updated_at", System.currentTimeMillis()).apply()
     }
 
     fun getThemeMode(): AppThemeMode {
@@ -224,7 +235,10 @@ class GarminPulseRepository(private val context: Context) {
     }
 
     fun savePlannedWorkouts(workouts: List<PlannedWorkout>) {
-        prefs.edit().putString("calendar_planned_workouts", jsonSerializer.encodeToString(workouts)).apply()
+        prefs.edit()
+            .putString("calendar_planned_workouts", jsonSerializer.encodeToString(workouts))
+            .putLong("plan_updated_at", System.currentTimeMillis())
+            .apply()
     }
 
     fun getRestDays(): Set<String> {
@@ -234,17 +248,26 @@ class GarminPulseRepository(private val context: Context) {
     fun markDayAsRestDay(dateStr: String) {
         val current = getRestDays().toMutableSet()
         current.add(dateStr)
-        prefs.edit().putStringSet("calendar_rest_days", current).apply()
+        prefs.edit()
+            .putStringSet("calendar_rest_days", current)
+            .putLong("plan_updated_at", System.currentTimeMillis())
+            .apply()
     }
 
     fun removeDayFromRestDays(dateStr: String) {
         val current = getRestDays().toMutableSet()
         current.remove(dateStr)
-        prefs.edit().putStringSet("calendar_rest_days", current).apply()
+        prefs.edit()
+            .putStringSet("calendar_rest_days", current)
+            .putLong("plan_updated_at", System.currentTimeMillis())
+            .apply()
     }
 
     fun clearAllRestDays() {
-        prefs.edit().remove("calendar_rest_days").apply()
+        prefs.edit()
+            .remove("calendar_rest_days")
+            .putLong("plan_updated_at", System.currentTimeMillis())
+            .apply()
     }
 
     fun getCyclingGuidanceMode(): CyclingGuidanceMode {
@@ -254,6 +277,7 @@ class GarminPulseRepository(private val context: Context) {
 
     fun saveCyclingGuidanceMode(mode: CyclingGuidanceMode) {
         prefs.edit().putString("cycling_guidance_mode", mode.name).apply()
+        bumpPlanUpdatedAt()
     }
 
     fun getCyclingFtpWatts(): Int =
@@ -261,6 +285,7 @@ class GarminPulseRepository(private val context: Context) {
 
     fun saveCyclingFtpWatts(ftp: Int) {
         prefs.edit().putInt("cycling_ftp_watts", ftp.coerceIn(100, 500)).apply()
+        bumpPlanUpdatedAt()
     }
 
     fun getActiveTrainingPlan(): TrainingPlan? {
@@ -269,10 +294,11 @@ class GarminPulseRepository(private val context: Context) {
     }
 
     fun saveActiveTrainingPlan(plan: TrainingPlan?) {
+        val ed = prefs.edit().putLong("plan_updated_at", System.currentTimeMillis())
         if (plan == null) {
-            prefs.edit().remove("active_training_plan").apply()
+            ed.remove("active_training_plan").apply()
         } else {
-            prefs.edit().putString("active_training_plan", jsonSerializer.encodeToString(plan)).apply()
+            ed.putString("active_training_plan", jsonSerializer.encodeToString(plan)).apply()
         }
     }
 
@@ -393,8 +419,22 @@ class GarminPulseRepository(private val context: Context) {
         }
     }
 
-    fun togglePlannedWorkoutCompleted(workoutId: String): Pair<List<PlannedWorkout>, Boolean> {
+    fun togglePlannedWorkoutCompleted(
+        workoutId: String,
+        fallbackItem: PlannedWorkout? = null,
+    ): Pair<List<PlannedWorkout>, Boolean> {
         val current = getPlannedWorkouts()
+        val exists = current.any { it.id == workoutId }
+        if (!exists && fallbackItem != null) {
+            val persisted = fallbackItem.copy(
+                id = "planned-${fallbackItem.workout.id}",
+                isCompleted = true,
+            )
+            removeDayFromRestDays(persisted.scheduledDate)
+            val updated = current + persisted
+            savePlannedWorkouts(updated)
+            return updated to true
+        }
         var nowCompleted = false
         val updated = current.map { item ->
             if (item.id == workoutId) {
@@ -406,6 +446,26 @@ class GarminPulseRepository(private val context: Context) {
         }
         savePlannedWorkouts(updated)
         return updated to nowCompleted
+    }
+
+    fun markPlannedWorkoutCompleted(plannedItem: PlannedWorkout): List<PlannedWorkout> {
+        val current = getPlannedWorkouts()
+        val targetId = if (plannedItem.id == "daily-suggested-today") {
+            "planned-${plannedItem.workout.id}"
+        } else {
+            plannedItem.id
+        }
+        val exists = current.any { it.id == targetId || it.id == plannedItem.id }
+        val updated = if (exists) {
+            current.map { item ->
+                if (item.id == targetId || item.id == plannedItem.id) item.copy(isCompleted = true) else item
+            }
+        } else {
+            removeDayFromRestDays(plannedItem.scheduledDate)
+            current + plannedItem.copy(id = targetId, isCompleted = true)
+        }
+        savePlannedWorkouts(updated)
+        return updated
     }
 
     /**
@@ -647,6 +707,98 @@ class GarminPulseRepository(private val context: Context) {
         val fitFileRes = exportAndShareFitWorkoutFile(workout, guidanceMode, cyclingGuidanceMode)
         return fitFileRes.map { file ->
             "✓ .FIT-Workout in Downloads gespeichert (${file.name})! Kopiere die Datei per USB in GARMIN/NewFiles auf der epix Pro."
+        }
+    }
+
+    suspend fun syncWithPiServer(forcePush: Boolean = false): Result<String> {
+        val cfg = getApiConfig()
+        val url = cfg.syncServerUrl.trim()
+        if (url.isBlank()) {
+            return Result.failure(IllegalStateException("Keine Server-URL hinterlegt."))
+        }
+        val token = cfg.syncServerToken.trim()
+
+        val remoteRes = syncServerClient.pullState(url, token)
+        if (remoteRes.isFailure) {
+            return Result.failure(
+                remoteRes.exceptionOrNull() ?: IllegalStateException("Sync-Server nicht erreichbar")
+            )
+        }
+        val remote = remoteRes.getOrThrow()
+        val localUpdatedAt = getPlanUpdatedAt()
+
+        val allHealth = db.getAllDailyHealth()
+            .sortedByDescending { it.date }
+            .take(90)
+            .mapIndexed { idx, day ->
+                if (idx < 7) {
+                    day
+                } else {
+                    day.copy(
+                        hrvIntranightValues = emptyList(),
+                        hrvIntranightTimes = emptyList(),
+                        intradayHeartRateValues = emptyList(),
+                        intradayHeartRateTimes = emptyList(),
+                        intradayBodyBatteryValues = emptyList(),
+                        intradayBodyBatteryTimes = emptyList(),
+                        intradayStressValues = emptyList(),
+                        intradayStressTimes = emptyList(),
+                    )
+                }
+            }
+        val compactActivities = db.getAllActivities().take(60).map { act ->
+            act.copy(gpsTrack = emptyList(), timeSeries = ActivityTimeSeries())
+        }
+        val briefings = getCachedDailyBriefings()
+
+        val remoteHasData = remote.activeTrainingPlan != null || remote.plannedWorkouts.isNotEmpty()
+        if (!forcePush && remoteHasData && remote.updatedAt > localUpdatedAt) {
+            val mode = runCatching { CyclingGuidanceMode.valueOf(remote.cyclingGuidanceMode) }
+                .getOrDefault(CyclingGuidanceMode.HEART_RATE)
+            prefs.edit().apply {
+                if (remote.activeTrainingPlan != null) {
+                    putString("active_training_plan", jsonSerializer.encodeToString(remote.activeTrainingPlan))
+                } else {
+                    remove("active_training_plan")
+                }
+                putString("calendar_planned_workouts", jsonSerializer.encodeToString(remote.plannedWorkouts))
+                putStringSet("calendar_rest_days", remote.restDays.toSet())
+                putString("cycling_guidance_mode", mode.name)
+                putInt("cycling_ftp_watts", remote.cyclingFtpWatts.coerceIn(100, 500))
+                putLong("plan_updated_at", remote.updatedAt)
+            }.apply()
+
+            if (allHealth.isNotEmpty() || compactActivities.isNotEmpty()) {
+                val telemetryPayload = PiSyncPayload(
+                    healthSnapshot = allHealth.firstOrNull(),
+                    healthHistory = allHealth,
+                    dailyBriefings = briefings,
+                    recentActivities = compactActivities,
+                    updatedAt = remote.updatedAt,
+                    updatedBy = "android",
+                )
+                runCatching { syncServerClient.pushTelemetry(url, token, telemetryPayload) }
+            }
+            return Result.success("Trainingsplan vom Pi-Server übernommen (${remote.plannedWorkouts.size} Einheiten) & Garmin-Daten aktualisiert.")
+        }
+
+        val payload = PiSyncPayload(
+            activeTrainingPlan = getActiveTrainingPlan(),
+            plannedWorkouts = getPlannedWorkouts(),
+            restDays = getRestDays().toList().sorted(),
+            cyclingGuidanceMode = getCyclingGuidanceMode().name,
+            cyclingFtpWatts = getCyclingFtpWatts(),
+            healthSnapshot = allHealth.firstOrNull(),
+            healthHistory = allHealth,
+            dailyBriefings = briefings,
+            recentActivities = compactActivities,
+            updatedAt = maxOf(localUpdatedAt, System.currentTimeMillis()),
+            updatedBy = "android",
+        )
+        val pushRes = syncServerClient.pushState(url, token, payload)
+        return pushRes.map { saved ->
+            prefs.edit().putLong("plan_updated_at", saved.updatedAt).apply()
+            "Mit Pi-Server synchronisiert (${saved.plannedWorkouts.size} Einheiten, ${allHealth.size} Tage, ${compactActivities.size} Aktivitäten)."
         }
     }
 }

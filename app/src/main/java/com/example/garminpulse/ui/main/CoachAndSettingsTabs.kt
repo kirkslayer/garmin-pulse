@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
@@ -366,6 +367,7 @@ fun AiCoachAndEpixTab(
     onRescheduleWorkout: (PlannedWorkout, String) -> Unit = { _, _ -> },
     onDeletePlannedWorkout: (String, String) -> Unit = { _, _ -> },
     onToggleWorkoutCompleted: (String) -> Unit = {},
+    onMarkWorkoutCompleted: (PlannedWorkout) -> Unit = {},
     onRestoreDailyWorkout: (String) -> Unit = {},
     onClearAllPlannedWorkouts: () -> Unit = {},
     onSendWorkoutToWatch: (StructuredWorkout) -> Unit = {},
@@ -391,6 +393,7 @@ fun AiCoachAndEpixTab(
     var showPlanSetup by remember { mutableStateOf(false) }
     var showEndPlanConfirm by remember { mutableStateOf(false) }
     var manualAddTargetDate by remember { mutableStateOf<String?>(null) }
+    var activeStrengthTimerTarget by remember { mutableStateOf<PlannedWorkout?>(null) }
 
     val activePlan = state.activeTrainingPlan
     val hasDirectPush = state.apiConfig.intervalsAthleteId.isNotBlank() && state.apiConfig.intervalsApiKey.isNotBlank()
@@ -492,6 +495,7 @@ fun AiCoachAndEpixTab(
                 onMoveOrSwapWorkout = onRescheduleWorkout,
                 onDeletePlannedWorkout = onDeletePlannedWorkout,
                 onToggleWorkoutCompleted = onToggleWorkoutCompleted,
+                onStartStrengthTimer = { target -> activeStrengthTimerTarget = target },
                 onRestoreDailyWorkout = onRestoreDailyWorkout,
                 onClearAllPlannedWorkouts = onClearAllPlannedWorkouts,
                 onSendWorkoutToWatch = onSendWorkoutToWatch,
@@ -675,6 +679,18 @@ fun AiCoachAndEpixTab(
             containerColor = SurfaceCard,
         )
     }
+
+    activeStrengthTimerTarget?.let { target ->
+        StrengthWorkoutTimerDialog(
+            plannedItem = target,
+            workout = target.workout,
+            onDismiss = { activeStrengthTimerTarget = null },
+            onFinishAndMarkCompleted = {
+                onMarkWorkoutCompleted(target)
+                activeStrengthTimerTarget = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -693,6 +709,7 @@ private fun TrainingPlanSubTab(
     onMoveOrSwapWorkout: (PlannedWorkout, String) -> Unit,
     onDeletePlannedWorkout: (String, String) -> Unit,
     onToggleWorkoutCompleted: (String) -> Unit,
+    onStartStrengthTimer: (PlannedWorkout) -> Unit = {},
     onRestoreDailyWorkout: (String) -> Unit,
     onClearAllPlannedWorkouts: () -> Unit,
     onSendWorkoutToWatch: (StructuredWorkout) -> Unit,
@@ -711,15 +728,26 @@ private fun TrainingPlanSubTab(
 ) {
     val plannedItem = state.selectedDayPlannedWorkout
     val displayedWorkout = plannedItem?.workout ?: state.activeWorkout
+    val todayStr = LocalDate.now().toString()
+    val isViewingDailySuggestion = activePlan == null && plannedItem?.id == "daily-suggested-today"
+    val activeDailySuggestionPlanned = state.activeWorkout?.let {
+        PlannedWorkout(
+            id = "daily-suggested-today",
+            scheduledDate = todayStr,
+            workout = it,
+        )
+    }
     var showAlternativeSuggestions by remember { mutableStateOf(false) }
+    var previewingAlternativeSuggestion by remember { mutableStateOf(false) }
     var isDraggingCard by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState(), enabled = !isDraggingCard),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    LaunchedEffect(state.selectedCalendarDate, state.selectedPlannedWorkoutId, activePlan?.id) {
+        previewingAlternativeSuggestion = false
+    }
+
+    val isExpandedTablet = isExpandedTabletWidth()
+
+    val leftPaneContent: @Composable () -> Unit = {
         // 1. STATUS / RUNNA-PLAN-HEADER
         TrainingPlanStatusCard(
             activePlan = activePlan,
@@ -861,8 +889,8 @@ private fun TrainingPlanSubTab(
             onOpenAddManualWorkout = onOpenAddManualWorkout,
         )
 
-        // 4. TAGESVORSCHLÄGE (im Day-to-Day direkt über Details, damit Laufen↔Rennrad sofort wirkt)
-        if (activePlan == null && state.dailySuggestions.isNotEmpty()) {
+        // 4. TAGESVORSCHLÄGE (nur wenn heute der Tagesvorschlag selbst aktiv ist – nicht bei manuellen/geplanten Trainings!)
+        if (isViewingDailySuggestion && state.dailySuggestions.isNotEmpty()) {
             DailySuggestionsCard(
                 state = state,
                 onSelectSuggestion = onSelectSuggestion,
@@ -873,37 +901,22 @@ private fun TrainingPlanSubTab(
             )
         }
 
-        // 5. DETAILS & SCHRITTE DES AUSGEWÄHLTEN WORKOUTS
-        if (plannedItem != null && displayedWorkout != null) {
-            SelectedWorkoutDetailsCard(
-                plannedItem = plannedItem,
-                workout = displayedWorkout,
-                guidanceMode = state.targetGuidanceMode,
-                cyclingGuidanceMode = state.cyclingGuidanceMode,
-                ftpWatts = state.cyclingFtpWatts,
-                recentActivities = state.activities,
-                hasDirectPush = hasDirectPush,
-                activePreviewStepIndex = state.activePreviewStepIndex,
-                primaryButtonFg = primaryButtonFg,
-                onSelectGuidanceMode = onSelectGuidanceMode,
-                onSelectCyclingGuidanceMode = onSelectCyclingGuidanceMode,
-                onUpdateCyclingFtp = onUpdateCyclingFtp,
-                onOpenRescheduleDialog = onOpenRescheduleDialog,
-                onToggleWorkoutCompleted = onToggleWorkoutCompleted,
-                onSendWorkoutToWatch = onSendWorkoutToWatch,
-                onSelectPreviewStep = onSelectPreviewStep,
-            )
-        }
-
-        // 6. ALTERNATIVE TAGESVORSCHLÄGE (klappbar bei aktivem Plan)
-        if (activePlan != null && state.dailySuggestions.isNotEmpty()) {
+    }
+    val altSuggestionsContent: @Composable () -> Unit = {
+        // 6. ALTERNATIVE TAGESVORSCHLÄGE (klappbar unter den Details bei aktivem Plan, manuellem Training oder Ruhetag)
+        if (!isViewingDailySuggestion && state.dailySuggestions.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = SurfaceCard,
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(0.5.dp, SurfaceBorder, RoundedCornerShape(16.dp))
-                    .clickable { showAlternativeSuggestions = !showAlternativeSuggestions },
+                    .clickable {
+                        showAlternativeSuggestions = !showAlternativeSuggestions
+                        if (!showAlternativeSuggestions) {
+                            previewingAlternativeSuggestion = false
+                        }
+                    },
             ) {
                 Row(
                     modifier = Modifier
@@ -935,16 +948,160 @@ private fun TrainingPlanSubTab(
             if (showAlternativeSuggestions) {
                 DailySuggestionsCard(
                     state = state,
-                    onSelectSuggestion = onSelectSuggestion,
-                    onSelectSport = onSelectDailySuggestionSport,
+                    onSelectSuggestion = { idx ->
+                        onSelectSuggestion(idx)
+                        previewingAlternativeSuggestion = true
+                    },
+                    onSelectSport = { sport ->
+                        onSelectDailySuggestionSport(sport)
+                        previewingAlternativeSuggestion = true
+                    },
                     onSelectGuidanceMode = onSelectGuidanceMode,
                     onSelectCyclingGuidanceMode = onSelectCyclingGuidanceMode,
                     onUpdateCyclingFtp = onUpdateCyclingFtp,
                 )
+                if (!isExpandedTablet && activeDailySuggestionPlanned != null) {
+                    SelectedWorkoutDetailsCard(
+                        plannedItem = activeDailySuggestionPlanned,
+                        workout = activeDailySuggestionPlanned.workout,
+                        guidanceMode = state.targetGuidanceMode,
+                        cyclingGuidanceMode = state.cyclingGuidanceMode,
+                        ftpWatts = state.cyclingFtpWatts,
+                        recentActivities = state.activities,
+                        hasDirectPush = hasDirectPush,
+                        activePreviewStepIndex = state.activePreviewStepIndex,
+                        primaryButtonFg = primaryButtonFg,
+                        onSelectGuidanceMode = onSelectGuidanceMode,
+                        onSelectCyclingGuidanceMode = onSelectCyclingGuidanceMode,
+                        onUpdateCyclingFtp = onUpdateCyclingFtp,
+                        onOpenRescheduleDialog = onOpenRescheduleDialog,
+                        onToggleWorkoutCompleted = onToggleWorkoutCompleted,
+                        onStartStrengthTimer = onStartStrengthTimer,
+                        onSendWorkoutToWatch = onSendWorkoutToWatch,
+                        onSelectPreviewStep = onSelectPreviewStep,
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+    }
+
+    if (isExpandedTablet) {
+        Row(
+            modifier = modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(0.48f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState(), enabled = !isDraggingCard),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                leftPaneContent()
+                altSuggestionsContent()
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .weight(0.52f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                val tabletDetailPlanned = if (showAlternativeSuggestions && previewingAlternativeSuggestion && activeDailySuggestionPlanned != null) {
+                    activeDailySuggestionPlanned
+                } else {
+                    plannedItem
+                }
+                val tabletDetailWorkout = tabletDetailPlanned?.workout ?: displayedWorkout
+                if (tabletDetailPlanned != null && tabletDetailWorkout != null) {
+                    SelectedWorkoutDetailsCard(
+                        plannedItem = tabletDetailPlanned,
+                        workout = tabletDetailWorkout,
+                        guidanceMode = state.targetGuidanceMode,
+                        cyclingGuidanceMode = state.cyclingGuidanceMode,
+                        ftpWatts = state.cyclingFtpWatts,
+                        recentActivities = state.activities,
+                        hasDirectPush = hasDirectPush,
+                        activePreviewStepIndex = state.activePreviewStepIndex,
+                        primaryButtonFg = primaryButtonFg,
+                        onSelectGuidanceMode = onSelectGuidanceMode,
+                        onSelectCyclingGuidanceMode = onSelectCyclingGuidanceMode,
+                        onUpdateCyclingFtp = onUpdateCyclingFtp,
+                        onOpenRescheduleDialog = onOpenRescheduleDialog,
+                        onToggleWorkoutCompleted = onToggleWorkoutCompleted,
+                        onStartStrengthTimer = onStartStrengthTimer,
+                        onSendWorkoutToWatch = onSendWorkoutToWatch,
+                        onSelectPreviewStep = onSelectPreviewStep,
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = SurfaceCard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.CalendarToday, null, tint = TextMuted, modifier = Modifier.size(28.dp))
+                            Text(
+                                text = "Ruhetag · ${formatShortDateWithDay(state.selectedCalendarDate)}",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "Wähle links eine geplante Einheit oder füge über + ein manuelles Training hinzu.",
+                                fontSize = 12.sp,
+                                color = TextSecondary,
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState(), enabled = !isDraggingCard),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            leftPaneContent()
+        // 5. DETAILS & SCHRITTE DES AUSGEWÄHLTEN WORKOUTS
+        if (plannedItem != null && displayedWorkout != null) {
+            SelectedWorkoutDetailsCard(
+                plannedItem = plannedItem,
+                workout = displayedWorkout,
+                guidanceMode = state.targetGuidanceMode,
+                cyclingGuidanceMode = state.cyclingGuidanceMode,
+                ftpWatts = state.cyclingFtpWatts,
+                recentActivities = state.activities,
+                hasDirectPush = hasDirectPush,
+                activePreviewStepIndex = state.activePreviewStepIndex,
+                primaryButtonFg = primaryButtonFg,
+                onSelectGuidanceMode = onSelectGuidanceMode,
+                onSelectCyclingGuidanceMode = onSelectCyclingGuidanceMode,
+                onUpdateCyclingFtp = onUpdateCyclingFtp,
+                onOpenRescheduleDialog = onOpenRescheduleDialog,
+                onToggleWorkoutCompleted = onToggleWorkoutCompleted,
+                onStartStrengthTimer = onStartStrengthTimer,
+                onSendWorkoutToWatch = onSendWorkoutToWatch,
+                onSelectPreviewStep = onSelectPreviewStep,
+            )
+        }
+
+            altSuggestionsContent()
+            Spacer(modifier = Modifier.height(20.dp))
+        }
     }
 }
 
@@ -972,7 +1129,11 @@ private fun CoachChatSubTab(
         }
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+    Column(modifier = Modifier.fillMaxSize().widthIn(max = 860.dp)) {
         // Kompakter Status-Streifen
         Row(
             modifier = Modifier
@@ -1266,6 +1427,7 @@ private fun CoachChatSubTab(
                 }
             }
         }
+    }
     }
 }
 
@@ -1945,7 +2107,11 @@ private fun FullScreenTrainingPlanSetup(
     val stepTitles = listOf("1 · Ziel", if (isCyclingPlan) "2 · Radtage" else "2 · Laufen", "3 · Zusatzsport", "4 · Profil")
     val setupAccent = if (isCyclingPlan) EpixEmerald else GarminCyan
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+    Column(modifier = Modifier.fillMaxSize().widthIn(max = 780.dp)) {
         // Header mit Zurück & Fortschritt
         Row(
             modifier = Modifier
@@ -3079,6 +3245,7 @@ private fun FullScreenTrainingPlanSetup(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -3746,6 +3913,7 @@ private fun SelectedWorkoutDetailsCard(
     onUpdateCyclingFtp: (Int) -> Unit = {},
     onOpenRescheduleDialog: (PlannedWorkout) -> Unit,
     onToggleWorkoutCompleted: (String) -> Unit = {},
+    onStartStrengthTimer: (PlannedWorkout) -> Unit = {},
     onSendWorkoutToWatch: (StructuredWorkout) -> Unit,
     onSelectPreviewStep: (Int) -> Unit,
 ) {
@@ -3865,6 +4033,28 @@ private fun SelectedWorkoutDetailsCard(
                     onSelectMode = onSelectCyclingGuidanceMode,
                     onUpdateFtp = onUpdateCyclingFtp,
                 )
+            }
+
+            if (isStrength && workout.steps.isNotEmpty()) {
+                Button(
+                    onClick = { onStartStrengthTimer(plannedItem) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HrvViolet,
+                        contentColor = Color.White,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(19.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Workout starten",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                    )
+                }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4867,6 +5057,7 @@ fun ApiAndWatchSettingsTab(
     onSyncPersonalApi: (String) -> Unit,
     onSaveGeminiConfig: (String, String) -> Unit = { _, _ -> },
     onSaveIntervalsConfig: (String, String) -> Unit = { _, _ -> },
+    onSaveSyncServerConfig: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onFetchGeminiModels: (String) -> Unit = {},
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
 ) {
@@ -4885,6 +5076,13 @@ fun ApiAndWatchSettingsTab(
     var intervalsApiKeyInput by remember(state.apiConfig.intervalsApiKey) {
         mutableStateOf(state.apiConfig.intervalsApiKey)
     }
+    var syncServerUrlInput by remember(state.apiConfig.syncServerUrl) {
+        mutableStateOf(state.apiConfig.syncServerUrl)
+    }
+    var syncServerTokenInput by remember(state.apiConfig.syncServerToken) {
+        mutableStateOf(state.apiConfig.syncServerToken)
+    }
+    var showSyncToken by remember { mutableStateOf(false) }
     var modelDropdownExpanded by remember { mutableStateOf(false) }
     var showGeminiKey by remember { mutableStateOf(false) }
     var showGarminKey by remember { mutableStateOf(false) }
@@ -4894,8 +5092,573 @@ fun ApiAndWatchSettingsTab(
     val primaryButtonFg = if (GarminThemeState.isLightMode) Color.White else Color(0xFF001F29)
     val context = LocalContext.current
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val isTablet = isTabletWidth()
+    if (isTablet) {
+        AdaptiveTwoPane(
+            isTwoPane = true,
+            horizontalSpacing = 16.dp,
+            verticalSpacing = 14.dp,
+            leftWeight = 1f,
+            rightWeight = 1f,
+            left = {
+        // 1. Erscheinungsbild (Auto / Hell / Dunkel)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SurfaceCard,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Erscheinungsbild",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        Triple(AppThemeMode.AUTO, Icons.Rounded.BrightnessAuto, "Auto"),
+                        Triple(AppThemeMode.LIGHT, Icons.Rounded.LightMode, "Hell"),
+                        Triple(AppThemeMode.DARK, Icons.Rounded.DarkMode, "Dunkel"),
+                    ).forEach { (mode, icon, label) ->
+                        val isSelected = state.themeMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) GarminCyan.copy(alpha = 0.14f) else SurfaceCardElevated,
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(
+                                    width = if (isSelected) 1.dp else 0.5.dp,
+                                    color = if (isSelected) GarminCyan else SurfaceBorder,
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable { onSelectThemeMode(mode) },
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                modifier = Modifier.padding(vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) GarminCyan else TextSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected) GarminCyan else TextPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "Auto folgt automatisch dem Hell-/Dunkel-Design deines Smartphones.",
+                    fontSize = 11.sp,
+                    color = TextSecondary,
+                )
+            }
+        }
 
+        // 2. Google Gemini KI-Coach Card (Dropdown instead of chip wall)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SurfaceCard,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = GarminCyan,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Google Gemini KI-Coach",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                        )
+                    }
+                    Text(
+                        text = if (state.apiConfig.geminiApiKey.isNotBlank()) "Aktiv" else "Kein Key",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (state.apiConfig.geminiApiKey.isNotBlank()) EpixEmerald else SolarAmber,
+                    )
+                }
+
+                Text(
+                    text = "Analysiert deine Garmin-Biomarker für Tagesbriefing & Trainingsplanung.",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                )
+
+                val modelOptions = state.availableGeminiModels.ifEmpty {
+                    listOf(
+                        "gemini-3.5-flash-lite" to "3.5 Flash-Lite",
+                        "gemini-3.8-flash" to "3.8 Flash",
+                        "gemini-4-neon" to "4 Neon",
+                    )
+                }
+                val selectedModelLabel = modelOptions
+                    .firstOrNull { it.first == selectedGeminiModel }
+                    ?.second
+                    ?: selectedGeminiModel
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SurfaceCardElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(0.5.dp, SurfaceBorder, RoundedCornerShape(12.dp))
+                                .clickable { modelDropdownExpanded = true },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (state.availableGeminiModels.isNotEmpty()) {
+                                            "Modell (${state.availableGeminiModels.size} verfügbar)"
+                                        } else {
+                                            "Modell"
+                                        },
+                                        fontSize = 10.sp,
+                                        color = TextSecondary,
+                                    )
+                                    Text(
+                                        text = selectedModelLabel,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (modelDropdownExpanded) {
+                                        Icons.Rounded.KeyboardArrowUp
+                                    } else {
+                                        Icons.Rounded.KeyboardArrowDown
+                                    },
+                                    contentDescription = "Modell auswählen",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = modelDropdownExpanded,
+                            onDismissRequest = { modelDropdownExpanded = false },
+                            modifier = Modifier
+                                .widthIn(min = 240.dp)
+                                .heightIn(max = 320.dp)
+                                .background(SurfaceCard),
+                        ) {
+                            modelOptions.forEach { (modelId, label) ->
+                                val isSelected = selectedGeminiModel == modelId
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) GarminCyan else TextPrimary,
+                                        )
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = GarminCyan,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        selectedGeminiModel = modelId
+                                        modelDropdownExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurfaceCardElevated,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .border(0.5.dp, SurfaceBorder, RoundedCornerShape(12.dp))
+                            .clickable(enabled = !state.isLoadingGeminiModels && geminiKeyInput.isNotBlank()) {
+                                onFetchGeminiModels(geminiKeyInput.trim())
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (state.isLoadingGeminiModels) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = GarminCyan,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Modelle laden",
+                                    tint = if (geminiKeyInput.isBlank()) TextMuted else GarminCyan,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = geminiKeyInput,
+                    onValueChange = { geminiKeyInput = it },
+                    label = { Text("Google AI Studio API Key") },
+                    placeholder = { Text("API-Key einfügen") },
+                    singleLine = true,
+                    visualTransformation = if (showGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showGeminiKey = !showGeminiKey }) {
+                            Icon(
+                                imageVector = if (showGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showGeminiKey) "Key verbergen" else "Key anzeigen",
+                                tint = TextSecondary,
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Button(
+                    onClick = { onSaveGeminiConfig(geminiKeyInput.trim(), selectedGeminiModel) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryButtonBg,
+                        contentColor = primaryButtonFg,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Gemini-Einstellungen speichern",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        // 5. Local SQLite Database Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SurfaceCard,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Lokale Datenbank",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SurfaceCardElevated,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                    ) {
+                        DbStatBox("${state.dbStats.first}", "Tage Historie")
+                        DbStatBox("${state.dbStats.second}", "Aktivitäten")
+                        DbStatBox("${state.dbStats.third}", "AI Trainings")
+                    }
+                }
+            }
+        }            },
+            right = {
+        // 3. Garmin Connect Personal API Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SurfaceCard,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Garmin Connect Personal API",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                )
+                Text(
+                    text = "Synchronisiert deine Daten über personal.connectapi.garmin.com lokal in SQLite.",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                )
+
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it },
+                    label = { Text("Garmin Personal API Key") },
+                    placeholder = { Text("API-Key einfügen") },
+                    singleLine = true,
+                    visualTransformation = if (showGarminKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showGarminKey = !showGarminKey }) {
+                            Icon(
+                                imageVector = if (showGarminKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showGarminKey) "Key verbergen" else "Key anzeigen",
+                                tint = TextSecondary,
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Button(
+                    onClick = { onSyncPersonalApi(apiKeyInput) },
+                    enabled = !state.isSyncing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryButtonBg,
+                        contentColor = primaryButtonFg,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (state.isSyncing) {
+                            "Synchronisiere..."
+                        } else {
+                            "Token abrufen & synchronisieren"
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                // Compact Status Strip (no nested border)
+                val hasToken = state.apiConfig.bearerToken.isNotBlank()
+                val lastSyncTime = state.todayHealth?.formatGarminSyncTime().orEmpty()
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SurfaceCardElevated,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (hasToken) "Bearer-Token aktiv" else "Kein Live-Token",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hasToken) EpixEmerald else SolarAmber,
+                        )
+                        if (lastSyncTime.isNotBlank()) {
+                            Text(
+                                text = "Stand $lastSyncTime",
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                            )
+                        }
+                    }
+                }
+
+                // Borderless tonal button to open Garmin Connect
+                Button(
+                    onClick = {
+                        val launchIntent = context.packageManager.getLaunchIntentForPackage("com.garmin.android.apps.connectmobile")
+                        if (launchIntent != null) {
+                            context.startActivity(launchIntent)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SurfaceCardElevated,
+                        contentColor = GarminCyan,
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = 0.dp,
+                        pressedElevation = 0.dp,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Watch,
+                            contentDescription = null,
+                            tint = GarminCyan,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Garmin Connect öffnen & Uhr syncen",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Intervals.icu Cloud-to-Cloud Garmin Sync Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SurfaceCard,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = GarminCyan,
+                            modifier = Modifier.size(18.dp).scale(scaleX = -1f, scaleY = 1f),
+                        )
+                        Text(
+                            text = "Intervals.icu Garmin-Sync",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                        )
+                    }
+                    val isConnected = state.apiConfig.intervalsApiKey.isNotBlank() && state.apiConfig.intervalsAthleteId.isNotBlank()
+                    Text(
+                        text = if (isConnected) "Verbunden" else "Nicht aktiv",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isConnected) EpixEmerald else SolarAmber,
+                    )
+                }
+
+                Text(
+                    text = "Überträgt geplante Workouts automatisch in deinen Garmin-Kalender & auf die epix Pro.",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                )
+
+                OutlinedTextField(
+                    value = intervalsAthleteIdInput,
+                    onValueChange = { intervalsAthleteIdInput = it },
+                    label = { Text("Intervals.icu Athleten-ID") },
+                    placeholder = { Text("z.B. i123456") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = intervalsApiKeyInput,
+                    onValueChange = { intervalsApiKeyInput = it },
+                    label = { Text("Intervals.icu API Key") },
+                    placeholder = { Text("API-Key einfügen") },
+                    singleLine = true,
+                    visualTransformation = if (showIntervalsKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showIntervalsKey = !showIntervalsKey }) {
+                            Icon(
+                                imageVector = if (showIntervalsKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showIntervalsKey) "Key verbergen" else "Key anzeigen",
+                                tint = TextSecondary,
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Button(
+                    onClick = { onSaveIntervalsConfig(intervalsAthleteIdInput.trim(), intervalsApiKeyInput.trim()) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryButtonBg,
+                        contentColor = primaryButtonFg,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Intervals.icu speichern",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        PiSyncSettingsCard(
+            urlInput = syncServerUrlInput,
+            tokenInput = syncServerTokenInput,
+            showToken = showSyncToken,
+            isConnected = state.apiConfig.syncServerUrl.isNotBlank(),
+            isSyncing = state.isSyncing,
+            primaryButtonBg = primaryButtonBg,
+            primaryButtonFg = primaryButtonFg,
+            onUrlChange = { syncServerUrlInput = it },
+            onTokenChange = { syncServerTokenInput = it },
+            onToggleShowToken = { showSyncToken = !showSyncToken },
+            onSaveAndSync = { onSaveSyncServerConfig(syncServerUrlInput, syncServerTokenInput, false) },
+            onForcePush = { onSaveSyncServerConfig(syncServerUrlInput, syncServerTokenInput, true) },
+        )
+
+            },
+        )
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // 1. Erscheinungsbild (Auto / Hell / Dunkel)
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -5400,6 +6163,21 @@ fun ApiAndWatchSettingsTab(
             }
         }
 
+        PiSyncSettingsCard(
+            urlInput = syncServerUrlInput,
+            tokenInput = syncServerTokenInput,
+            showToken = showSyncToken,
+            isConnected = state.apiConfig.syncServerUrl.isNotBlank(),
+            isSyncing = state.isSyncing,
+            primaryButtonBg = primaryButtonBg,
+            primaryButtonFg = primaryButtonFg,
+            onUrlChange = { syncServerUrlInput = it },
+            onTokenChange = { syncServerTokenInput = it },
+            onToggleShowToken = { showSyncToken = !showSyncToken },
+            onSaveAndSync = { onSaveSyncServerConfig(syncServerUrlInput, syncServerTokenInput, false) },
+            onForcePush = { onSaveSyncServerConfig(syncServerUrlInput, syncServerTokenInput, true) },
+        )
+
         // 5. Local SQLite Database Card
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -5431,6 +6209,111 @@ fun ApiAndWatchSettingsTab(
                         DbStatBox("${state.dbStats.second}", "Aktivitäten")
                         DbStatBox("${state.dbStats.third}", "AI Trainings")
                     }
+                }
+            }
+        }        }
+    }
+}
+
+@Composable
+private fun PiSyncSettingsCard(
+    urlInput: String,
+    tokenInput: String,
+    showToken: Boolean,
+    isConnected: Boolean,
+    isSyncing: Boolean,
+    primaryButtonBg: Color,
+    primaryButtonFg: Color,
+    onUrlChange: (String) -> Unit,
+    onTokenChange: (String) -> Unit,
+    onToggleShowToken: () -> Unit,
+    onSaveAndSync: () -> Unit,
+    onForcePush: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = SurfaceCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Webserver & Tablet-Sync",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                )
+                Text(
+                    text = if (isConnected) "Aktiv" else "Optional",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isConnected) EpixEmerald else TextMuted,
+                )
+            }
+            Text(
+                text = "Gleicht Trainingsplan, geplante Workouts und erledigte Krafttrainings zwischen Pixel, Tablet und Web-App über deinen Raspberry Pi ab.",
+                fontSize = 12.sp,
+                color = TextSecondary,
+                lineHeight = 17.sp,
+            )
+            OutlinedTextField(
+                value = urlInput,
+                onValueChange = onUrlChange,
+                label = { Text("Server-URL") },
+                placeholder = { Text("https://fitness.deinedomain.tld") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = onTokenChange,
+                label = { Text("Sync-Token") },
+                placeholder = { Text("SYNC_TOKEN aus .env") },
+                singleLine = true,
+                visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = onToggleShowToken) {
+                        Icon(
+                            imageVector = if (showToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (showToken) "Token verbergen" else "Token anzeigen",
+                            tint = TextSecondary,
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = onSaveAndSync,
+                enabled = !isSyncing,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryButtonBg,
+                    contentColor = primaryButtonFg,
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Speichern & Syncen", fontWeight = FontWeight.SemiBold)
+            }
+            if (urlInput.isNotBlank()) {
+                TextButton(
+                    onClick = onForcePush,
+                    enabled = !isSyncing,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text(
+                        text = "Lokal → Server erzwingen",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GarminCyan,
+                    )
                 }
             }
         }

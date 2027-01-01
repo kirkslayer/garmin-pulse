@@ -1,0 +1,16 @@
+[Unit]
+Description=GarminPulse Sync & Training Plan Web App
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/garminpulse-web
+EnvironmentFile=/home/pi/garminpulse-web/.env
+ExecStart=/home/pi/garminpulse-web/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8088
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

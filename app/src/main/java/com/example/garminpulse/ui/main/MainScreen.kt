@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +32,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,11 +108,14 @@ fun MainScreen(
         vm.selectTab(DashboardTab.TODAY)
     }
 
+    val isExpandedTablet = isExpandedTabletWidth()
+
     GarminPulseScaffold(
         state = state,
         onSelectTab = { vm.selectTab(it) },
         onTriggerSync = { vm.triggerGarminSync() },
-        scrollableContent = state.selectedTab != DashboardTab.AI_COACH,
+        scrollableContent = state.selectedTab != DashboardTab.AI_COACH &&
+            !(isExpandedTablet && state.selectedTab == DashboardTab.ACTIVITIES),
         modifier = modifier,
     ) {
         when (state.selectedTab) {
@@ -152,6 +158,8 @@ fun MainScreen(
                 onSelectActivity = { act ->
                     onItemClick(ActivityDetailNavKey(act.activityId))
                 },
+                hrZoneFloors = state.activeDayHealth.hrZoneFloors,
+                maxHrConfigured = state.activeDayHealth.maxHrConfigured,
             )
 
             DashboardTab.TRENDS -> HistoricalTrendsTab(
@@ -167,6 +175,7 @@ fun MainScreen(
                 onRescheduleWorkout = { workout, targetDate -> vm.rescheduleWorkoutToDate(workout, targetDate) },
                 onDeletePlannedWorkout = { id, date -> vm.deletePlannedWorkout(id, date) },
                 onToggleWorkoutCompleted = { id -> vm.togglePlannedWorkoutCompleted(id) },
+                onMarkWorkoutCompleted = { item -> vm.markPlannedWorkoutCompleted(item) },
                 onRestoreDailyWorkout = { vm.restoreDailyWorkout(it) },
                 onClearAllPlannedWorkouts = { vm.clearAllPlannedWorkouts() },
                 onSendWorkoutToWatch = { vm.sendWorkoutToEpixWatch(it) },
@@ -203,6 +212,9 @@ fun MainScreen(
                 },
                 onSaveIntervalsConfig = { id, key ->
                     vm.saveIntervalsConfig(id, key)
+                },
+                onSaveSyncServerConfig = { url, token, forcePush ->
+                    vm.saveSyncServerConfig(url, token, forcePush)
                 },
                 onFetchGeminiModels = { key ->
                     vm.fetchAvailableGeminiModels(key)
@@ -283,57 +295,248 @@ private fun GarminPulseScaffold(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = BgDarkSlate,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            GarminTopHeaderBar(
-                state = state,
-                onApiBadgeClick = {
-                    onSelectTab(
-                        if (state.selectedTab == DashboardTab.API_SETTINGS) DashboardTab.TODAY else DashboardTab.API_SETTINGS
+    val isTablet = isTabletWidth()
+
+    if (!isTablet) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = BgDarkSlate,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                GarminTopHeaderBar(
+                    state = state,
+                    onApiBadgeClick = {
+                        onSelectTab(
+                            if (state.selectedTab == DashboardTab.API_SETTINGS) DashboardTab.TODAY else DashboardTab.API_SETTINGS
+                        )
+                    },
+                    onCoachBadgeClick = { onSelectTab(DashboardTab.AI_COACH) },
+                    onTriggerSync = onTriggerSync,
+                )
+            },
+            bottomBar = {
+                if (!WindowInsets.isImeVisible) {
+                    GarminBottomNavigationBar(
+                        selectedTab = state.selectedTab,
+                        onSelectTab = onSelectTab,
+                    )
+                }
+            },
+        ) { innerPadding ->
+            if (scrollableContent) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .clipToBounds()
+                        .imePadding()
+                        .padding(horizontal = 16.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    content()
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .clipToBounds()
+                        .imePadding()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    content()
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxSize()
+                .background(BgDarkSlate),
+        ) {
+            GarminNavigationRail(
+                selectedTab = state.selectedTab,
+                onSelectTab = onSelectTab,
+            )
+            Scaffold(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                containerColor = BgDarkSlate,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    GarminTopHeaderBar(
+                        state = state,
+                        onApiBadgeClick = {
+                            onSelectTab(
+                                if (state.selectedTab == DashboardTab.API_SETTINGS) DashboardTab.TODAY else DashboardTab.API_SETTINGS
+                            )
+                        },
+                        onCoachBadgeClick = { onSelectTab(DashboardTab.AI_COACH) },
+                        onTriggerSync = onTriggerSync,
                     )
                 },
-                onCoachBadgeClick = { onSelectTab(DashboardTab.AI_COACH) },
-                onTriggerSync = onTriggerSync,
-            )
-        },
-        bottomBar = {
-            if (!WindowInsets.isImeVisible) {
-                GarminBottomNavigationBar(
-                    selectedTab = state.selectedTab,
-                    onSelectTab = onSelectTab,
-                )
+            ) { innerPadding ->
+                Box(
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .navigationBarsPadding()
+                        .clipToBounds()
+                        .imePadding(),
+                ) {
+                    if (scrollableContent) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 1240.dp)
+                                .padding(horizontal = 24.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            content()
+                            Spacer(modifier = Modifier.height(28.dp))
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 1240.dp)
+                                .padding(horizontal = 24.dp),
+                        ) {
+                            content()
+                        }
+                    }
+                }
             }
-        },
-    ) { innerPadding ->
-        if (scrollableContent) {
+        }
+    }
+}
+
+@Composable
+private fun GarminNavigationRail(
+    selectedTab: DashboardTab,
+    onSelectTab: (DashboardTab) -> Unit,
+) {
+    val mainTabs = listOf(
+        DashboardTab.TODAY,
+        DashboardTab.PERFORMANCE,
+        DashboardTab.ACTIVITIES,
+        DashboardTab.TRENDS,
+        DashboardTab.AI_COACH,
+    )
+    Row(modifier = Modifier.fillMaxHeight()) {
+        Surface(
+            color = SurfaceCard,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .width(88.dp)
+                .fillMaxHeight(),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .clipToBounds()
-                    .imePadding()
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(vertical = 14.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
-                content()
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .clipToBounds()
-                    .imePadding()
-                    .padding(horizontal = 16.dp),
-            ) {
-                content()
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    mainTabs.forEach { tab ->
+                        val selected = selectedTab == tab
+                        val iconVector = when (tab) {
+                            DashboardTab.TODAY -> if (selected) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder
+                            DashboardTab.PERFORMANCE -> Icons.Rounded.Bolt
+                            DashboardTab.ACTIVITIES -> Icons.AutoMirrored.Rounded.DirectionsRun
+                            DashboardTab.TRENDS -> Icons.AutoMirrored.Rounded.ShowChart
+                            DashboardTab.AI_COACH -> Icons.Rounded.AutoAwesome
+                            DashboardTab.API_SETTINGS -> Icons.Rounded.Settings
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectTab(tab) }
+                                .padding(vertical = 6.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .width(52.dp)
+                                    .height(32.dp)
+                                    .background(
+                                        color = if (selected) GarminCyan.copy(alpha = 0.14f) else Color.Transparent,
+                                        shape = RoundedCornerShape(16.dp),
+                                    ),
+                            ) {
+                                Icon(
+                                    imageVector = iconVector,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) GarminCyan else TextSecondary,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) GarminCyan else TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                // Settings pinned cleanly at the bottom of the tablet rail
+                val settingsSelected = selectedTab == DashboardTab.API_SETTINGS
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelectTab(DashboardTab.API_SETTINGS) }
+                        .padding(vertical = 6.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(52.dp)
+                            .height(32.dp)
+                            .background(
+                                color = if (settingsSelected) GarminCyan.copy(alpha = 0.14f) else Color.Transparent,
+                                shape = RoundedCornerShape(16.dp),
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Einstellungen",
+                            tint = if (settingsSelected) GarminCyan else TextSecondary,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Setup",
+                        fontSize = 10.sp,
+                        fontWeight = if (settingsSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (settingsSelected) GarminCyan else TextSecondary,
+                        maxLines = 1,
+                    )
+                }
             }
         }
+        VerticalDivider(thickness = 0.5.dp, color = SurfaceBorder)
     }
 }
 

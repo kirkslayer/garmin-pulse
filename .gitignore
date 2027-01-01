@@ -33,3 +33,10 @@ backups/
 scratch_prefs.xml
 /*.png
 generate_icons.py
+
+# Companion Web Server (Raspberry Pi)
+web-server/.venv/
+web-server/.env
+web-server/data/
+web-server/__pycache__/
+web-server/**/__pycache__/

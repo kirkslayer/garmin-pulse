@@ -482,15 +482,40 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
     }
 
     fun togglePlannedWorkoutCompleted(workoutId: String) {
-        val (updated, nowCompleted) = repository.togglePlannedWorkoutCompleted(workoutId)
+        val fallback = if (workoutId == "daily-suggested-today") _state.value.selectedDayPlannedWorkout else null
+        val (updated, nowCompleted) = repository.togglePlannedWorkoutCompleted(workoutId, fallback)
+        val persistedId = if (fallback != null && updated.none { it.id == workoutId }) {
+            "planned-${fallback.workout.id}"
+        } else {
+            _state.value.selectedPlannedWorkoutId
+        }
         _state.update {
             it.copy(
                 plannedWorkouts = updated,
+                restDays = repository.getRestDays(),
+                selectedPlannedWorkoutId = persistedId,
                 statusBannerMessage = if (nowCompleted) {
                     "Einheit als absolviert markiert."
                 } else {
                     "Absolviert-Markierung entfernt."
                 },
+            )
+        }
+    }
+
+    fun markPlannedWorkoutCompleted(plannedItem: PlannedWorkout) {
+        val updated = repository.markPlannedWorkoutCompleted(plannedItem)
+        val persistedId = if (plannedItem.id == "daily-suggested-today") {
+            "planned-${plannedItem.workout.id}"
+        } else {
+            plannedItem.id
+        }
+        _state.update {
+            it.copy(
+                plannedWorkouts = updated,
+                restDays = repository.getRestDays(),
+                selectedPlannedWorkoutId = persistedId,
+                statusBannerMessage = "Krafttraining abgeschlossen & als erledigt markiert.",
             )
         }
     }
@@ -877,6 +902,9 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                 currentCfg.copy(personalApiKey = personalApiKeyInput)
             )
             val res = repository.syncWithGarminPersonalApi(personalApiKeyInput)
+            if (repository.getApiConfig().syncServerUrl.isNotBlank()) {
+                repository.syncWithPiServer(forcePush = false)
+            }
             reloadFromLocalDb()
             _state.update {
                 it.copy(
@@ -888,6 +916,33 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                 )
             }
             refreshDailyBriefing(forceRefresh = false)
+        }
+    }
+
+    fun saveSyncServerConfig(url: String, token: String, forcePush: Boolean = false) {
+        val cfg = repository.getApiConfig().copy(
+            syncServerUrl = url.trim().trimEnd('/'),
+            syncServerToken = token.trim(),
+        )
+        repository.saveApiConfig(cfg)
+        _state.update { it.copy(apiConfig = cfg) }
+        if (cfg.syncServerUrl.isBlank()) {
+            _state.update { it.copy(statusBannerMessage = "Pi-Sync deaktiviert (Server-URL leer).") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isSyncing = true, statusBannerMessage = "Synchronisiere mit Pi-Server...") }
+            val res = repository.syncWithPiServer(forcePush = forcePush)
+            reloadFromLocalDb()
+            _state.update {
+                it.copy(
+                    isSyncing = false,
+                    statusBannerMessage = res.fold(
+                        onSuccess = { msg -> msg },
+                        onFailure = { err -> "Pi-Sync-Fehler: ${err.message}" },
+                    ),
+                )
+            }
         }
     }
 

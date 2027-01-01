@@ -522,24 +522,56 @@ sealed class WorkoutStepDisplayBlock {
     ) : WorkoutStepDisplayBlock()
 }
 
-private val REPEAT_PAREN_RATIO_REGEX = Regex("""\s*\(\d+/\d+\)""")
-private val REPEAT_RATIO_REGEX = Regex("""\s*\b\d+/\d+\b""")
+private val REPEAT_PAREN_RATIO_REGEX = Regex("""\s*\((\d+)/(\d+)\)""")
+private val REPEAT_RATIO_REGEX = Regex("""\s*\b(\d+)/(\d+)\b""")
 private val REPEAT_SUFFIX_REGEX = Regex(
-    """\s*(?:#\d+|Satz\s+\d+|Wdh\.?\s*\d+|Runde\s+\d+)\s*$""",
+    """\s*(?:#\d+|Nr\.?\s*\d+|Satz\s+\d+|Wdh\.?\s*\d+|Runde\s+\d+|Set\s+\d+|Rep\s+\d+)\s*$""",
     RegexOption.IGNORE_CASE,
 )
+private val REPEAT_TRAILING_COUNTER_REGEX = Regex("""^(.+?)\s+(?:\(\d{1,2}\)|\d{1,2}\.?)\s*$""")
+private val REPEAT_PROTECTED_WORD_REGEX = Regex(
+    """(?:^|[\s(])(?:zone|z|ga|typ|phase|stufe|level|rpe|grad|teil)$""",
+    RegexOption.IGNORE_CASE,
+)
+private val REPEAT_TRAILING_OP_REGEX = Regex("""(?:[-–/×]|(?:^|\s)x)$""", RegexOption.IGNORE_CASE)
+private val REPEAT_LETTER_REGEX = Regex("""[A-Za-zÄÖÜäöüß]""")
 private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
 
 fun normalizeRepeatStepTitle(title: String): String {
-    val cleaned = title
-        .replace(REPEAT_PAREN_RATIO_REGEX, "")
-        .replace(REPEAT_RATIO_REGEX, "")
+    var cleaned = title
+        .replace(REPEAT_PAREN_RATIO_REGEX) { m ->
+            val a = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+            val b = m.groupValues[2].toIntOrNull() ?: return@replace m.value
+            if (a in 1..b && b <= 30) "" else m.value
+        }
+        .replace(REPEAT_RATIO_REGEX) { m ->
+            val a = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+            val b = m.groupValues[2].toIntOrNull() ?: return@replace m.value
+            if (a in 1..b && b <= 30) "" else m.value
+        }
         .replace(REPEAT_SUFFIX_REGEX, "")
         .replace(MULTI_SPACE_REGEX, " ")
         .trim()
         .trimEnd('-', '·', ':')
         .trim()
-    return cleaned.ifBlank { title.trim() }
+
+    val trailingMatch = REPEAT_TRAILING_COUNTER_REGEX.matchEntire(cleaned)
+    if (trailingMatch != null) {
+        val prefix = trailingMatch.groupValues[1].trimEnd()
+        val hasEnoughLetters = REPEAT_LETTER_REGEX.findAll(prefix).count() >= 2
+        val endsProtected = REPEAT_PROTECTED_WORD_REGEX.containsMatchIn(prefix) ||
+            REPEAT_TRAILING_OP_REGEX.containsMatchIn(prefix)
+        if (hasEnoughLetters && !endsProtected) {
+            cleaned = prefix.trimEnd('-', '·', ':').trim()
+        }
+    }
+
+    return cleaned
+        .replace(MULTI_SPACE_REGEX, " ")
+        .trim()
+        .trimEnd('-', '·', ':')
+        .trim()
+        .ifBlank { title.trim() }
 }
 
 private fun stepRepeatSignature(step: WorkoutStep): String = listOf(
@@ -578,6 +610,9 @@ fun groupWorkoutStepsIntoBlocks(steps: List<WorkoutStep>): List<WorkoutStepDispl
 
         val maxPatLen = minOf(6, steps.size - i - 1)
         for (patLen in 1..maxPatLen) {
+            if ((0 until patLen).any { steps[i + it].phase.uppercase() in setOf("WARMUP", "COOLDOWN") }) {
+                continue
+            }
             var fullReps = 1
             while (i + (fullReps + 1) * patLen <= steps.size) {
                 var allMatch = true
@@ -845,8 +880,25 @@ data class ApiConnectionConfig(
     val geminiModel: String = "gemini-3.5-flash-lite",
     val intervalsAthleteId: String = "",
     val intervalsApiKey: String = "",
+    val syncServerUrl: String = "",
+    val syncServerToken: String = "",
     val watchModel: String = "Garmin epix Pro (Gen 2) Sapphire",
     val lastSyncTimestamp: Long = 0L,
+)
+
+@Serializable
+data class PiSyncPayload(
+    val activeTrainingPlan: TrainingPlan? = null,
+    val plannedWorkouts: List<PlannedWorkout> = emptyList(),
+    val restDays: List<String> = emptyList(),
+    val cyclingGuidanceMode: String = "HEART_RATE",
+    val cyclingFtpWatts: Int = 220,
+    val healthSnapshot: DailyHealthSummary? = null,
+    val healthHistory: List<DailyHealthSummary> = emptyList(),
+    val dailyBriefings: Map<String, AiDailyBriefing> = emptyMap(),
+    val recentActivities: List<GarminActivity> = emptyList(),
+    val updatedAt: Long = 0L,
+    val updatedBy: String = "android",
 )
 
 @Serializable

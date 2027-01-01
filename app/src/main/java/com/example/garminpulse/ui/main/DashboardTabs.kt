@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
@@ -123,6 +125,8 @@ fun TodayDashboardTab(
         }.getOrDefault("T")
     }
 
+    val isTablet = isTabletWidth()
+
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         // Soft, Pill-Shaped Day Switcher Bar (Google Health style)
         Surface(
@@ -193,30 +197,6 @@ fun TodayDashboardTab(
             // TAB 1: GESUNDHEIT (Modern Google Health / Fitbit Design)
             // =========================================================================
 
-            // 1. TOP HERO: Configurable Circular Hero Ring + 3 Pastel Pills
-            GoogleHealthHeroTopSection(
-                today = today,
-                heroConfig = state.heroConfig,
-                isHistoryDay = isHistoryDay,
-                onConfigureClick = onOpenHeroConfig,
-                onMetricClick = { heroMetric ->
-                    val detail = when (heroMetric) {
-                        HeroMetricType.STEPS -> DetailMetricType.STEPS
-                        HeroMetricType.HEART_RATE -> DetailMetricType.RHR
-                        HeroMetricType.BODY_BATTERY -> DetailMetricType.BODY_BATTERY
-                        HeroMetricType.SLEEP -> DetailMetricType.SLEEP
-                        HeroMetricType.CALORIES -> DetailMetricType.CALORIES
-                        HeroMetricType.HRV -> DetailMetricType.HRV
-                        HeroMetricType.READINESS -> DetailMetricType.READINESS
-                        HeroMetricType.STRESS -> DetailMetricType.STRESS
-                        HeroMetricType.FLOORS -> DetailMetricType.STEPS
-                        HeroMetricType.DISTANCE -> DetailMetricType.STEPS
-                        HeroMetricType.INTENSITY_MINUTES -> DetailMetricType.TRAINING_LOAD
-                    }
-                    onOpenMetricDetail(detail)
-                },
-            )
-
             if (state.showHeroConfigDialog) {
                 HeroSectionConfigDialog(
                     initialConfig = state.heroConfig,
@@ -225,18 +205,52 @@ fun TodayDashboardTab(
                 )
             }
 
-            // 3. REAL GEMINI AI DAILY BRIEFING
-            AiDailySummaryCard(
-                today = today,
-                isHistoryDay = isHistoryDay,
-                briefing = state.dailyBriefings[today.date],
-                isLoading = state.isBriefingLoading,
-                errorMessage = state.briefingError,
-                hasGeminiKey = state.apiConfig.geminiApiKey.isNotBlank(),
-                onRefreshBriefing = onRefreshBriefing,
-                onAskCoach = onOpenAiCoach,
+            AdaptiveTwoPane(
+                isTwoPane = isTablet,
+                horizontalSpacing = 16.dp,
+                verticalSpacing = 18.dp,
+                leftWeight = 1f,
+                rightWeight = 1.05f,
+                left = {
+                    GoogleHealthHeroTopSection(
+                        today = today,
+                        heroConfig = state.heroConfig,
+                        isHistoryDay = isHistoryDay,
+                        onConfigureClick = onOpenHeroConfig,
+                        onMetricClick = { heroMetric ->
+                            val detail = when (heroMetric) {
+                                HeroMetricType.STEPS -> DetailMetricType.STEPS
+                                HeroMetricType.HEART_RATE -> DetailMetricType.RHR
+                                HeroMetricType.BODY_BATTERY -> DetailMetricType.BODY_BATTERY
+                                HeroMetricType.SLEEP -> DetailMetricType.SLEEP
+                                HeroMetricType.CALORIES -> DetailMetricType.CALORIES
+                                HeroMetricType.HRV -> DetailMetricType.HRV
+                                HeroMetricType.READINESS -> DetailMetricType.READINESS
+                                HeroMetricType.STRESS -> DetailMetricType.STRESS
+                                HeroMetricType.FLOORS -> DetailMetricType.STEPS
+                                HeroMetricType.DISTANCE -> DetailMetricType.STEPS
+                                HeroMetricType.INTENSITY_MINUTES -> DetailMetricType.TRAINING_LOAD
+                            }
+                            onOpenMetricDetail(detail)
+                        },
+                    )
+                },
+                right = {
+                    AiDailySummaryCard(
+                        today = today,
+                        isHistoryDay = isHistoryDay,
+                        briefing = state.dailyBriefings[today.date],
+                        isLoading = state.isBriefingLoading,
+                        errorMessage = state.briefingError,
+                        hasGeminiKey = state.apiConfig.geminiApiKey.isNotBlank(),
+                        onRefreshBriefing = onRefreshBriefing,
+                        onAskCoach = onOpenAiCoach,
+                    )
+                },
             )
 
+            val sleepSection: @Composable () -> Unit = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // 4. "So hast du geschlafen" (Like Google Health Screenshot 4)
             Text(
                 text = "So hast du geschlafen",
@@ -340,96 +354,9 @@ fun TodayDashboardTab(
                 }
             }
 
-            // 5. "Deine Regenerationssignale & Wichtige Messwerte" (Wide Cards with 7-Day Mini Charts)
-            Text(
-                text = "Deine Regenerationssignale",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-
-            // RHR Wide Card
-            GoogleHealthWideMetricCard(
-                title = "Ruheherzfrequenz (RHF)",
-                mainValue = "${today.restingHeartRate}",
-                unit = "bpm",
-                subtitle = "Min ${today.minHeartRate} • Max ${today.maxHeartRate} bpm",
-                statusBadgeText = "Im Zielbereich",
-                statusBadgeColor = EpixEmerald,
-                accentColor = EpixEmerald,
-                weekValues = last7Days.map { it.restingHeartRate.toFloat() },
-                weekdayLetters = weekdayLetters7,
-                chartStyle = MiniChartStyle.LINE_WITH_TARGET_BAND,
-                targetRangeLow = 42f,
-                targetRangeHigh = 56f,
-                onClick = { onOpenMetricDetail(DetailMetricType.RHR) },
-            )
-
-            // HRV Wide Card (clicking opens last night's 5-min readings immediately!)
-            val hrvInNorm = today.hrvNightlyAvg >= today.hrvBaselineBalancedLow
-            GoogleHealthWideMetricCard(
-                title = "Herzfrequenzvariabilität (HFV nächtlich)",
-                mainValue = "${today.hrvNightlyAvg}",
-                unit = "ms",
-                subtitle = "7T-Ø ${today.hrvWeeklyAvg} ms • Norm ${today.hrvBaselineBalancedLow}–${today.hrvBaselineBalancedUpper} ms",
-                statusBadgeText = if (hrvInNorm) "Im Zielbereich" else "Unter Norm",
-                statusBadgeColor = if (hrvInNorm) EpixEmerald else SolarAmber,
-                accentColor = HrvViolet,
-                weekValues = last7Days.map { it.hrvNightlyAvg.toFloat() },
-                weekdayLetters = weekdayLetters7,
-                chartStyle = MiniChartStyle.LINE_WITH_TARGET_BAND,
-                targetRangeLow = today.hrvBaselineBalancedLow.toFloat(),
-                targetRangeHigh = today.hrvBaselineBalancedUpper.toFloat(),
-                onClick = { onOpenMetricDetail(DetailMetricType.HRV) },
-            )
-
-            // Body Battery Wide Card with Min-Max Range Pills
-            GoogleHealthWideMetricCard(
-                title = if (isHistoryDay) "Body Battery (Tagesbereich)" else "Body Battery",
-                mainValue = if (isHistoryDay) "${today.bodyBatteryLow}–${today.bodyBatteryHigh}" else "$bbDisplayVal",
-                unit = if (isHistoryDay) "" else "/ 100",
-                subtitle = "Max ${today.bodyBatteryHigh} • Min ${today.bodyBatteryLow} (+${today.bodyBatteryCharged} / -${today.bodyBatteryDrained})",
-                statusBadgeText = if (isHistoryDay) null else "Jetzt $bbDisplayVal%",
-                statusBadgeColor = GarminCyan,
-                accentColor = GarminCyan,
-                weekValues = last7Days.map { it.bodyBatteryHigh.toFloat() },
-                weekSecondaryValues = last7Days.map { it.bodyBatteryLow.toFloat() },
-                weekdayLetters = weekdayLetters7,
-                chartStyle = MiniChartStyle.MIN_MAX_RANGE_PILLS,
-                onClick = { onOpenMetricDetail(DetailMetricType.BODY_BATTERY) },
-            )
-
-            // Burned Calories Wide Card with Rounded Pill Bars (like Screenshot 2!)
-            GoogleHealthWideMetricCard(
-                title = "Verbrannte Kalorien",
-                mainValue = String.format("%,d", today.totalCalories).replace(',', ' '),
-                unit = "kcal",
-                subtitle = "Aktiv ${today.activeCalories} kcal • ${today.totalIntensityMinutes} Int.-Minuten",
-                statusBadgeText = "Details",
-                statusBadgeColor = SolarAmber,
-                accentColor = Color(0xFF009688),
-                weekValues = last7Days.map { it.totalCalories.toFloat() },
-                weekdayLetters = weekdayLetters7,
-                chartStyle = MiniChartStyle.ROUNDED_PILL_BARS,
-                onClick = { onOpenMetricDetail(DetailMetricType.CALORIES) },
-            )
-
-            // Stress & Respiration Wide Card
-            GoogleHealthWideMetricCard(
-                title = "Stress & Atmung",
-                mainValue = "${today.stressAvg}",
-                unit = "/ 100",
-                subtitle = "Ruhe-Anteil ${today.restStressPct.roundToInt()}% • Atmung Ø ${today.respirationAvg} brpm",
-                statusBadgeText = if (today.stressAvg <= 35) "Entspannt" else "Erhöhte Last",
-                statusBadgeColor = if (today.stressAvg <= 35) EpixEmerald else StressOrange,
-                accentColor = StressOrange,
-                weekValues = last7Days.map { it.stressAvg.toFloat() },
-                weekdayLetters = weekdayLetters7,
-                chartStyle = MiniChartStyle.LINE_WITH_TARGET_BAND,
-                onClick = { onOpenMetricDetail(DetailMetricType.STRESS) },
-            )
-
+                }
+            }
+            val weightSection: @Composable () -> Unit = {
             // 2. WEIGHT QUICK ENTRY PILL CARD (Like Google Health Screenshot 1: "Gewicht eingetragen • 88,5 kg")
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -516,11 +443,488 @@ fun TodayDashboardTab(
                     }
                 }
             }
+            }
+            if (isTablet) {
+                AdaptiveTwoPane(
+                    isTwoPane = true,
+                    horizontalSpacing = 16.dp,
+                    verticalSpacing = 14.dp,
+                    leftWeight = 1.12f,
+                    rightWeight = 0.88f,
+                    left = { sleepSection() },
+                    right = {
+                        Spacer(modifier = Modifier.height(26.dp))
+                        weightSection()
+                    },
+                )
+            } else {
+                sleepSection()
+            }
+            // 5. "Deine Regenerationssignale & Wichtige Messwerte" (Wide Cards with 7-Day Mini Charts)
+            Text(
+                text = "Deine Regenerationssignale",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            AdaptiveTwoColumnCards(
+                isTwoColumn = isTablet,
+                horizontalSpacing = 14.dp,
+                verticalSpacing = 14.dp,
+                cards = listOf(
+                    { // RHR Wide Card
+            GoogleHealthWideMetricCard(
+                title = "Ruheherzfrequenz (RHF)",
+                mainValue = "${today.restingHeartRate}",
+                unit = "bpm",
+                subtitle = "Min ${today.minHeartRate} • Max ${today.maxHeartRate} bpm",
+                statusBadgeText = "Im Zielbereich",
+                statusBadgeColor = EpixEmerald,
+                accentColor = EpixEmerald,
+                weekValues = last7Days.map { it.restingHeartRate.toFloat() },
+                weekdayLetters = weekdayLetters7,
+                chartStyle = MiniChartStyle.LINE_WITH_TARGET_BAND,
+                targetRangeLow = 42f,
+                targetRangeHigh = 56f,
+                onClick = { onOpenMetricDetail(DetailMetricType.RHR) },
+            ) },
+                    { // HRV Wide Card (clicking opens last night's 5-min readings immediately!)
+            val hrvInNorm = today.hrvNightlyAvg >= today.hrvBaselineBalancedLow
+            GoogleHealthWideMetricCard(
+                title = "Herzfrequenzvariabilität (HFV nächtlich)",
+                mainValue = "${today.hrvNightlyAvg}",
+                unit = "ms",
+                subtitle = "7T-Ø ${today.hrvWeeklyAvg} ms • Norm ${today.hrvBaselineBalancedLow}–${today.hrvBaselineBalancedUpper} ms",
+                statusBadgeText = if (hrvInNorm) "Im Zielbereich" else "Unter Norm",
+                statusBadgeColor = if (hrvInNorm) EpixEmerald else SolarAmber,
+                accentColor = HrvViolet,
+                weekValues = last7Days.map { it.hrvNightlyAvg.toFloat() },
+                weekdayLetters = weekdayLetters7,
+                chartStyle = MiniChartStyle.LINE_WITH_TARGET_BAND,
+                targetRangeLow = today.hrvBaselineBalancedLow.toFloat(),
+                targetRangeHigh = today.hrvBaselineBalancedUpper.toFloat(),
+                onClick = { onOpenMetricDetail(DetailMetricType.HRV) },
+            ) },
+                    { // Body Battery Wide Card with Min-Max Range Pills
+            GoogleHealthWideMetricCard(
+                title = if (isHistoryDay) "Body Battery (Tagesbereich)" else "Body Battery",
+                mainValue = if (isHistoryDay) "${today.bodyBatteryLow}–${today.bodyBatteryHigh}" else "$bbDisplayVal",
+                unit = if (isHistoryDay) "" else "/ 100",
+                subtitle = "Max ${today.bodyBatteryHigh} • Min ${today.bodyBatteryLow} (+${today.bodyBatteryCharged} / -${today.bodyBatteryDrained})",
+                statusBadgeText = if (isHistoryDay) null else "Jetzt $bbDisplayVal%",
+                statusBadgeColor = GarminCyan,
+                accentColor = GarminCyan,
+                weekValues = last7Days.map { it.bodyBatteryHigh.toFloat() },
+                weekSecondaryValues = last7Days.map { it.bodyBatteryLow.toFloat() },
+                weekdayLetters = weekdayLetters7,
+                chartStyle = MiniChartStyle.MIN_MAX_RANGE_PILLS,
+                onClick = { onOpenMetricDetail(DetailMetricType.BODY_BATTERY) },
+            ) },
+                    { // Burned Calories Wide Card with Rounded Pill Bars (like Screenshot 2!)
+            GoogleHealthWideMetricCard(
+                title = "Verbrannte Kalorien",
+                mainValue = String.format("%,d", today.totalCalories).replace(',', ' '),
+                unit = "kcal",
+                subtitle = "Aktiv ${today.activeCalories} kcal • ${today.totalIntensityMinutes} Int.-Minuten",
+                statusBadgeText = "Details",
+                statusBadgeColor = SolarAmber,
+                accentColor = Color(0xFF009688),
+                weekValues = last7Days.map { it.totalCalories.toFloat() },
+                weekdayLetters = weekdayLetters7,
+                chartStyle = MiniChartStyle.ROUNDED_PILL_BARS,
+                onClick = { onOpenMetricDetail(DetailMetricType.CALORIES) },
+            ) },
+                    { // Stress & Respiration Wide Card
+            GoogleHealthWideMetricCard(
+                title = "Stress & Atmung",
+                mainValue = "${today.stressAvg}",
+                unit = "/ 100",
+                subtitle = "Ruhe-Anteil ${today.restStressPct.roundToInt()}% • Atmung Ø ${today.respirationAvg} brpm",
+                statusBadgeText = if (today.stressAvg <= 35) "Entspannt" else "Erhöhte Last",
+                statusBadgeColor = if (today.stressAvg <= 35) EpixEmerald else StressOrange,
+                accentColor = StressOrange,
+                weekValues = last7Days.map { it.stressAvg.toFloat() },
+                weekdayLetters = weekdayLetters7,
+                chartStyle = MiniChartStyle.LINE_WITH_TARGET_BAND,
+                onClick = { onOpenMetricDetail(DetailMetricType.STRESS) },
+            ) },
+                ),
+            )
+            if (!isTablet) {
+                weightSection()
+            }
         } else {
             // =========================================================================
             // TAB 2: LEISTUNG & FITNESS (Modern Google Health / Fitbit Design)
             // =========================================================================
 
+            if (isTablet) {
+                AdaptiveTwoPane(
+                    isTwoPane = true,
+                    horizontalSpacing = 16.dp,
+                    verticalSpacing = 16.dp,
+                    leftWeight = 1.04f,
+                    rightWeight = 0.96f,
+                    left = {
+            // 1. CONVERSATIONAL HERO: Training Readiness Card
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = SurfaceCard,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenMetricDetail(DetailMetricType.READINESS) },
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isHistoryDay) "Trainingsbereitschaft" else "Deine Trainingsbereitschaft",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "Modell-Schätzung • Basis: Garmin HRV, Schlaf & EPOC",
+                                fontSize = 10.sp,
+                                color = TextMuted,
+                            )
+                        }
+                        val recBadgeColor = when {
+                            today.estimatedRecoveryHours >= 24 -> HeartCrimson
+                            today.estimatedRecoveryHours >= 12 -> StressOrange
+                            else -> EpixEmerald
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = recBadgeColor.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = if (today.estimatedRecoveryHours > 0) "Erholung ~${today.estimatedRecoveryHours} Std." else "Vollständig erholt",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = recBadgeColor,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TrainingReadinessGauge(
+                            score = today.trainingReadinessScore,
+                            subLabel = when {
+                                today.trainingReadinessScore >= 95 -> "Prime"
+                                today.trainingReadinessScore >= 75 -> "Hoch"
+                                today.trainingReadinessScore >= 50 -> "Moderat"
+                                today.trainingReadinessScore >= 25 -> "Niedrig"
+                                else -> "Schlecht"
+                            },
+                        )
+
+                        Spacer(modifier = Modifier.width(18.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = today.readinessLabel,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = when {
+                                    today.trainingReadinessScore < 25 -> "Starke Ermüdung – heute aktive Erholung oder Ruhetag priorisieren."
+                                    today.trainingReadinessScore < 50 -> "Reduzierte Bereitschaft – hör auf deinen Körper und vermeide harte Reize."
+                                    today.trainingReadinessScore < 75 -> "Solide Basis für lockeres bis moderates Ausdauertraining."
+                                    today.hrvStatus.uppercase() in setOf("UNBALANCED", "LOW", "POOR") ->
+                                        "Hohe Bereitschaft – behalte jedoch deine unausgewogene HRV im Blick."
+                                    else -> "Alle Signale im grünen Bereich – bereit für intensive Reize."
+                                },
+                                fontSize = 13.sp,
+                                color = TextSecondary,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                    }
+
+                    // 3x2 Soft Readiness Factor Pills
+                    val hrvStatusDisplay = if (today.hrvWeeklyAvg > 0) today.hrvWeeklyAvg else today.hrvNightlyAvg
+                    val hrvPillColor = when (today.hrvStatus.uppercase()) {
+                        "LOW", "POOR" -> HeartCrimson
+                        "UNBALANCED" -> SolarAmber
+                        else -> EpixEmerald
+                    }
+                    val acutePillColor = when {
+                        today.loadRatio > 1.5f -> HeartCrimson
+                        today.loadRatio > 1.3f -> SolarAmber
+                        else -> EpixEmerald
+                    }
+                    val stressPillColor = readinessFactorColor(today.readinessStressHistoryFactorPct)
+                    val recoveryPillValue = if (today.estimatedRecoveryHours == 0) {
+                        "Erholt (0h)"
+                    } else {
+                        "~${today.estimatedRecoveryHours} Std."
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ReadinessFactorPill("Schlaf", "${today.sleepScore}/100", today.readinessSleepFactorPct, readinessFactorColor(today.readinessSleepFactorPct), Modifier.weight(1f))
+                        ReadinessFactorPill("Erholung", recoveryPillValue, today.readinessRecoveryFactorPct, readinessFactorColor(today.readinessRecoveryFactorPct), Modifier.weight(1f))
+                        ReadinessFactorPill("HRV-Status", "$hrvStatusDisplay ms", today.readinessHrvFactorPct, hrvPillColor, Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ReadinessFactorPill("Akutlast", "${today.acuteLoad} (${String.format("%.2f", today.loadRatio)})", today.readinessAcuteLoadFactorPct, acutePillColor, Modifier.weight(1f))
+                        ReadinessFactorPill("Schlafbedarf", "${today.nextSleepNeedMinutes / 60}h ${today.nextSleepNeedMinutes % 60}m", today.readinessSleepHistoryFactorPct, readinessFactorColor(today.readinessSleepHistoryFactorPct), Modifier.weight(1f))
+                        ReadinessFactorPill("Stress", "Ø ${today.stressAvg}/100", today.readinessStressHistoryFactorPct, stressPillColor, Modifier.weight(1f))
+                    }
+                }
+            }
+
+            // VO2Max Gauge Card with 5-zone scale bar & Firstbeat Rating
+            val latestRunWithRi = state.activities.firstOrNull { it.polarRunningIndex > 0 }
+            Vo2MaxGaugeCard(
+                vo2Max = today.vo2MaxRunning,
+                lthrBpm = today.lactateThresholdHr,
+                lthrPaceFormatted = today.lactateThresholdPaceFormatted,
+                modifier = Modifier.clickable { onOpenMetricDetail(DetailMetricType.VO2MAX_LTHR) },
+            )
+
+            // Dedicated Polar Running Index Card on the Performance Tab if a run exists
+            if (latestRunWithRi != null) {
+                val pMin = latestRunWithRi.avgPaceSecPerKm / 60
+                val pSec = latestRunWithRi.avgPaceSecPerKm % 60
+                PolarRunningIndexCard(
+                    runningIndex = latestRunWithRi.polarRunningIndex,
+                    rating = latestRunWithRi.polarRunningRating,
+                    paceFormatted = String.format("%d:%02d /km", pMin, pSec),
+                    elevationGainMeters = latestRunWithRi.elevationGainMeters,
+                    avgHeartRate = latestRunWithRi.avgHeartRate,
+                    modifier = Modifier.clickable { onOpenMetricDetail(DetailMetricType.VO2MAX_LTHR) },
+                )
+            }
+
+            // AI Coach Creation Card (Like Google Health Screenshot 2: "Training erstellen • Mit dem Coach chatten")
+            if (workout != null) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = SurfaceCard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAiCoach() },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Heutige Trainings-Empfehlung",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "${workout.title} (${workout.estimatedDurationMinutes} Min.) • Angepasst an deine Erholung",
+                                fontSize = 12.sp,
+                                color = TextSecondary,
+                                lineHeight = 16.sp,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = SurfaceCardElevated,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = GarminCyan,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "Öffnen",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GarminCyan,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+                    },
+                    right = {
+            // 2. "Letzte Aktivitäten" with 7-Day Bubble Strip (Like Google Health Screenshot 2!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Letzte Aktivitäten",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { onSwitchSubTab(DashboardTab.ACTIVITIES) },
+                ) {
+                    Text(
+                        text = "Alle Aktivitäten",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GarminCyan,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = GarminCyan,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            GoogleHealthWeekActivityStrip(
+                recentDates = last7Days.map { it.date },
+                activityDates = state.activities.map { it.date }.toSet(),
+            )
+
+            state.activities.take(2).forEach { act ->
+                ActivitySummaryCard(
+                    activity = act,
+                    onClick = { onOpenActivity(act) },
+                )
+            }
+
+            // 3. "Wichtige Messwerte • Cardio-Fitness" (Like Google Health Screenshot 2!)
+            Text(
+                text = "Wichtige Messwerte • Cardio-Fitness",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            // Cardio-Belastung Wide Card
+            val weekGoogleCardio = state.activities.take(7).sumOf { it.effectiveCardioLoad }.coerceAtLeast(246)
+            val acwr = today.loadRatio
+            val statusText = when {
+                acwr > 1.5f -> "Sehr hoch"
+                acwr > 1.3f -> "Gefordert"
+                acwr >= 0.8f -> "Optimal"
+                else -> "Leicht"
+            }
+            val statusColor = when {
+                acwr > 1.5f -> SolarAmber
+                acwr > 1.3f -> Color(0xFF00897B)
+                acwr >= 0.8f -> EpixEmerald
+                else -> GarminCyan
+            }
+            GoogleHealthWideMetricCard(
+                title = "Cardio-Belastung",
+                mainValue = "$weekGoogleCardio",
+                unit = "Punkte",
+                subtitle = "7-Tage-Last • Akut-zu-Chronisch-Verhältnis: ACWR ${String.format(java.util.Locale.GERMANY, "%.2f", acwr)}",
+                statusBadgeText = statusText,
+                statusBadgeColor = statusColor,
+                accentColor = Color(0xFF00897B),
+                weekValues = last7Days.map { day ->
+                    val actsOnDay = state.activities.filter { it.date == day.date }
+                    if (actsOnDay.isNotEmpty()) actsOnDay.sumOf { it.effectiveCardioLoad }.toFloat()
+                    else (day.acuteLoad * 0.35f).coerceAtLeast(0f)
+                },
+                weekdayLetters = weekdayLetters7,
+                chartStyle = MiniChartStyle.LINE_WITH_TARGET_BAND,
+                onClick = { onOpenMetricDetail(DetailMetricType.TRAINING_LOAD) },
+            )
+
+            // 4-Week Load Focus & ACWR Corridor Card
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = SurfaceCard,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenMetricDetail(DetailMetricType.TRAINING_LOAD) },
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "4-Wochen Belastungsfokus & Zielkorridor",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                    )
+
+                    AcwrHealthCorridorBar(
+                        loadRatio = today.loadRatio,
+                        acuteLoad = today.acuteLoad,
+                        chronicLoad = today.chronicLoad,
+                    )
+
+                    val maxFocus = maxOf(
+                        today.loadFocusLowAerobic,
+                        today.loadFocusHighAerobic,
+                        today.loadFocusAnaerobic,
+                        today.loadFocusLowTargetMax,
+                        250
+                    ).toFloat()
+
+                    LoadFocusTargetBarRow(
+                        label = "Niedrig Aerob (Z1–Z2)",
+                        value = today.loadFocusLowAerobic,
+                        targetMin = today.loadFocusLowTargetMin,
+                        targetMax = today.loadFocusLowTargetMax,
+                        maxVal = maxFocus,
+                        color = GarminCyan,
+                    )
+                    LoadFocusTargetBarRow(
+                        label = "Hoch Aerob (Z3–Z4)",
+                        value = today.loadFocusHighAerobic,
+                        targetMin = today.loadFocusHighTargetMin,
+                        targetMax = today.loadFocusHighTargetMax,
+                        maxVal = maxFocus,
+                        color = SolarAmber,
+                    )
+                    LoadFocusTargetBarRow(
+                        label = "Anaerob (Z5 Sprint)",
+                        value = today.loadFocusAnaerobic,
+                        targetMin = today.loadFocusAnaerobicTargetMin,
+                        targetMax = today.loadFocusAnaerobicTargetMax,
+                        maxVal = maxFocus,
+                        color = HrvViolet,
+                    )
+                }
+            }
+
+                    },
+                )
+            } else {
             // 1. CONVERSATIONAL HERO: Training Readiness Card
             Surface(
                 shape = RoundedCornerShape(28.dp),
@@ -872,6 +1276,7 @@ fun TodayDashboardTab(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -2723,7 +3128,10 @@ fun ActivitiesFeedTab(
     state: GarminDashboardState,
     onSelectFilter: (String) -> Unit,
     onSelectActivity: (GarminActivity) -> Unit,
+    hrZoneFloors: List<Int> = listOf(111, 133, 151, 159, 163),
+    maxHrConfigured: Int = 187,
 ) {
+    val isExpandedTablet = isExpandedTabletWidth()
     val filters = listOf(
         "ALL" to "Alle (${state.activities.size})",
         "RUNNING" to "Laufen",
@@ -2731,8 +3139,12 @@ fun ActivitiesFeedTab(
         "CYCLING" to "Radfahren",
         "STRENGTH_TRAINING" to "Kraft",
     )
+    val list = state.filteredActivities
+    val totalKm = list.sumOf { it.distanceMeters.toDouble() } / 1000.0
+    val totalElev = list.sumOf { it.elevationGainMeters }
+    val totalKcal = list.sumOf { it.calories }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val filterStrip: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2752,12 +3164,9 @@ fun ActivitiesFeedTab(
                 )
             }
         }
+    }
 
-        val list = state.filteredActivities
-        val totalKm = list.sumOf { it.distanceMeters.toDouble() } / 1000.0
-        val totalElev = list.sumOf { it.elevationGainMeters }
-        val totalKcal = list.sumOf { it.calories }
-
+    val summaryBar: @Composable () -> Unit = {
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = SurfaceCardElevated,
@@ -2775,12 +3184,82 @@ fun ActivitiesFeedTab(
                 SummaryStatColumn("$totalKcal", "Aktiv-kcal", HeartCrimson)
             }
         }
+    }
 
-        list.forEach { act ->
-            ActivitySummaryCard(
-                activity = act,
-                onClick = { onSelectActivity(act) },
-            )
+    if (isExpandedTablet) {
+        var selectedActivityId by remember(list) {
+            mutableStateOf(list.firstOrNull()?.activityId)
+        }
+        val selectedAct = list.firstOrNull { it.activityId == selectedActivityId } ?: list.firstOrNull()
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(0.42f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                filterStrip()
+                summaryBar()
+                list.forEach { act ->
+                    ActivitySummaryCard(
+                        activity = act,
+                        isSelected = act.activityId == selectedAct?.activityId,
+                        onClick = { selectedActivityId = act.activityId },
+                    )
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .weight(0.58f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (selectedAct != null) {
+                    ActivityDetailView(
+                        activity = selectedAct,
+                        onBack = {},
+                        showBackButton = false,
+                        hrZoneFloors = hrZoneFloors,
+                        maxHrConfigured = maxHrConfigured,
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = SurfaceCard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(0.5.dp, SurfaceBorder, RoundedCornerShape(20.dp)),
+                    ) {
+                        Text(
+                            text = "Keine Aktivitäten in dieser Kategorie.",
+                            fontSize = 13.sp,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(24.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            filterStrip()
+            summaryBar()
+            list.forEach { act ->
+                ActivitySummaryCard(
+                    activity = act,
+                    onClick = { onSelectActivity(act) },
+                )
+            }
         }
     }
 }
@@ -2797,6 +3276,7 @@ private fun SummaryStatColumn(value: String, label: String, color: Color) {
 fun ActivitySummaryCard(
     activity: GarminActivity,
     onClick: () -> Unit,
+    isSelected: Boolean = false,
 ) {
     val sportBadgeColor = when (activity.sportType) {
         "RUNNING" -> Color(0xFF009688)
@@ -2833,7 +3313,11 @@ fun ActivitySummaryCard(
         color = SurfaceCard,
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.5.dp, SurfaceBorder, RoundedCornerShape(24.dp))
+            .border(
+                width = if (isSelected) 1.5.dp else 0.5.dp,
+                color = if (isSelected) GarminCyan else SurfaceBorder,
+                shape = RoundedCornerShape(24.dp),
+            )
             .clickable { onClick() },
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -3016,17 +3500,20 @@ fun ActivityDetailView(
     onBack: () -> Unit,
     hrZoneFloors: List<Int> = emptyList(),
     maxHrConfigured: Int = 187,
+    showBackButton: Boolean = true,
 ) {
     val ts = activity.timeSeries
     val labels = ts.distanceLabels.ifEmpty { listOf("Start", "Mitte", "Ziel") }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Button(
-            onClick = onBack,
-            colors = ButtonDefaults.buttonColors(containerColor = SurfaceCardElevated),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Text("◀ Zurück", color = GarminCyan)
+        if (showBackButton) {
+            Button(
+                onClick = onBack,
+                colors = ButtonDefaults.buttonColors(containerColor = SurfaceCardElevated),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text("◀ Zurück", color = GarminCyan)
+            }
         }
 
         // Header + Native Street Map Card
@@ -3810,6 +4297,7 @@ private fun HistoricalTrendsTabContent(
     state: GarminDashboardState,
     onSelectRange: (Int) -> Unit,
 ) {
+    val isTablet = isTabletWidth()
     val slice = state.healthHistory.take(state.trendRangeDays).reversed()
     val dateLabels = slice.map { it.date.takeLast(5) }
 
@@ -3859,163 +4347,182 @@ private fun HistoricalTrendsTabContent(
             )
         }
 
-        val vo2Slice = slice.filter { it.vo2MaxRunning > 0f }
-        if (vo2Slice.size >= 2) {
-            HistoricalTrendLineChart(
-                title = "VO2Max Entwicklung",
-                subtitle = "Dynamische Berechnung aus echten Laufdaten (ml/kg/min)",
-                unit = "ml/kg",
-                values = vo2Slice.map { it.vo2MaxRunning },
-                dateLabels = vo2Slice.map { it.date.takeLast(5) },
-                primaryColor = EpixEmerald,
-                valueFormatter = { v -> String.format(java.util.Locale.GERMANY, "%.1f ml/kg", v) },
-            )
-        }
-
-        val ltSlice = slice.filter { it.lactateThresholdPaceSecKm > 0 }
-        if (ltSlice.size >= 2) {
-            HistoricalTrendLineChart(
-                title = "Laktatschwellen-Pace Verlauf",
-                subtitle = "Schwellen-Pace in min/km bei ${state.activeDayHealth.lactateThresholdHr} bpm LTHR",
-                unit = "/km",
-                values = ltSlice.map { it.lactateThresholdPaceSecKm.toFloat() },
-                dateLabels = ltSlice.map { it.date.takeLast(5) },
-                primaryColor = GarminCyan,
-                valueFormatter = { sec ->
-                    val s = sec.roundToInt()
-                    String.format("%d:%02d /km", s / 60, s % 60)
-                },
-                yAxisFormatter = { sec ->
-                    val s = sec.roundToInt()
-                    String.format("%d:%02d", s / 60, s % 60)
-                },
-            )
-        }
-
-        BodyBatteryRangeChart(
-            title = "Body Battery Spanne",
-            subtitle = "Morgen-Maximum vs. Abend-Tiefpunkt",
-            maxValues = slice.map { it.bodyBatteryAtWake.takeIf { w -> w > 0 } ?: it.bodyBatteryHigh },
-            minValues = slice.map { it.bodyBatteryLow },
-            dateLabels = dateLabels,
-        )
-
-        HistoricalTrendBarChart(
-            title = "Schritte Verlauf",
-            subtitle = "Tägliche Schritte im Vergleich zum Tagesziel (${state.activeDayHealth.stepGoal})",
-            unit = "Schritte",
-            values = slice.map { it.steps.toFloat() },
-            secondaryValues = List(slice.size) { state.activeDayHealth.stepGoal.toFloat() },
-            dateLabels = dateLabels,
-            primaryColor = GarminCyan,
-            secondaryColor = EpixEmerald,
-            secondaryLabel = "Tagesziel",
-        )
-
-        HistoricalTrendBarChart(
-            title = "Kalorienverbrauch",
-            subtitle = "Gesamt-Kalorien pro Tag (Grundumsatz + Aktiv-Kalorien)",
-            unit = "kcal",
-            values = slice.map { it.totalCalories.toFloat() },
-            secondaryValues = slice.map { it.activeCalories.toFloat() },
-            dateLabels = dateLabels,
-            primaryColor = SolarAmber,
-            secondaryColor = HeartCrimson,
-            secondaryLabel = "Aktiv-kcal",
-            drawSecondaryAsOverlayBar = true,
-        )
-
-        HistoricalTrendLineChart(
-            title = "Trainingsbereitschaft & Schlaf-Score",
-            subtitle = "Readiness (Smaragd) vs. Schlafqualität (Grau)",
-            unit = "/100",
-            values = slice.map { it.trainingReadinessScore.toFloat() },
-            secondaryValues = slice.map { it.sleepScore.toFloat() },
-            dateLabels = dateLabels,
-            primaryColor = EpixEmerald,
-            secondaryLabel = "Schlaf",
-        )
-
-        val acwrZones = listOf(
-            ChartZoneBand(0.0f, 0.8f, "<0.8 Unterforderung", GarminCyan),
-            ChartZoneBand(0.8f, 1.5f, "0.8–1.5 Optimaler Bereich", EpixEmerald),
-            ChartZoneBand(1.5f, 2.0f, "1.5–2.0 Hohe Last", SolarAmber),
-            ChartZoneBand(2.0f, 2.5f, ">2.0 Überlastung", HeartCrimson),
-        )
-        HistoricalTrendLineChart(
-            title = "Belastungsverhältnis (ACWR = Akut / Chronisch)",
-            subtitle = "Optimaler Bereich (0.80 – 1.50) grün markiert (Garmin Connect)",
-            unit = "Ratio",
-            values = slice.map { it.loadRatio },
-            secondaryValues = List(slice.size) { 1.0f },
-            dateLabels = dateLabels,
-            primaryColor = EpixEmerald,
-            secondaryLabel = "Ideal 1.0",
-            fixedMinVal = 0.0f,
-            fixedMaxVal = 2.4f,
-            zoneBands = acwrZones,
-            zoneColorProvider = { r ->
-                when {
-                    r > 2.0f -> HeartCrimson
-                    r > 1.5f -> SolarAmber
-                    r >= 0.8f -> EpixEmerald
-                    else -> GarminCyan
+        val trendCards = buildList<@Composable () -> Unit> {
+            val vo2Slice = slice.filter { it.vo2MaxRunning > 0f }
+            if (vo2Slice.size >= 2) {
+                add {
+                    HistoricalTrendLineChart(
+                        title = "VO2Max Entwicklung",
+                        subtitle = "Dynamische Berechnung aus echten Laufdaten (ml/kg/min)",
+                        unit = "ml/kg",
+                        values = vo2Slice.map { it.vo2MaxRunning },
+                        dateLabels = vo2Slice.map { it.date.takeLast(5) },
+                        primaryColor = EpixEmerald,
+                        valueFormatter = { v -> String.format(java.util.Locale.GERMANY, "%.1f ml/kg", v) },
+                    )
                 }
-            },
-            valueFormatter = { v -> String.format("%.2f ACWR", v) },
-        )
-
-        HistoricalTrendLineChart(
-            title = "Training Load (Akut 7T vs. Chronisch 28T)",
-            subtitle = "Firstbeat Akutlast mit täglicher Erholungs-Abnahme vs. 28T Chronisch",
-            unit = "Load",
-            values = slice.map { it.acuteLoad.toFloat() },
-            secondaryValues = slice.map { it.chronicLoad.toFloat() },
-            dateLabels = dateLabels,
-            primaryColor = SolarAmber,
-            secondaryLabel = "Chronisch",
-        )
-
-        HistoricalTrendLineChart(
-            title = "HRV Status & 7-Tage Baseline",
-            subtitle = "Nächtliche Herzfrequenzvariabilität (Violett) vs. 7T-Ø (Grau)",
-            unit = "ms",
-            values = slice.map { it.hrvNightlyAvg.toFloat() },
-            secondaryValues = slice.map { it.hrvWeeklyAvg.toFloat() },
-            dateLabels = dateLabels,
-            primaryColor = HrvViolet,
-            secondaryLabel = "7T-Ø",
-        )
-
-        HistoricalTrendLineChart(
-            title = "Ruhepuls-Entwicklung (RHR)",
-            subtitle = "Indikator für kardiovaskuläre Effizienz & Erholung",
-            unit = "bpm",
-            values = slice.map { it.restingHeartRate.toFloat() },
-            dateLabels = dateLabels,
-            primaryColor = HeartCrimson,
-        )
-
-        val weightSlice = slice.filter { it.weightKg > 0f }
-        if (weightSlice.size >= 2) {
-            val avgWeight = weightSlice.map { it.weightKg }.average().toFloat()
-            val minW = weightSlice.minOf { it.weightKg }
-            val maxW = weightSlice.maxOf { it.weightKg }
-            val weightMinBound = minOf(avgWeight - 1.5f, minW - 0.5f).roundToInt().toFloat()
-            val weightMaxBound = maxOf(avgWeight + 1.5f, maxW + 0.5f).roundToInt().toFloat()
-
-            HistoricalTrendLineChart(
-                title = "Gewicht & Körperkomposition",
-                subtitle = "Körpergewicht in kg im Zeitverlauf (Skala: ${weightMinBound.roundToInt()}–${weightMaxBound.roundToInt()} kg)",
-                unit = "kg",
-                values = weightSlice.map { it.weightKg },
-                dateLabels = weightSlice.map { it.date.takeLast(5) },
-                primaryColor = GarminCyan,
-                fixedMinVal = weightMinBound,
-                fixedMaxVal = weightMaxBound,
-                valueFormatter = { v -> String.format("%.1f kg", v) },
-                yAxisFormatter = { v -> String.format("%.0f", v) },
+            }
+            val ltSlice = slice.filter { it.lactateThresholdPaceSecKm > 0 }
+            if (ltSlice.size >= 2) {
+                add {
+                    HistoricalTrendLineChart(
+                        title = "Laktatschwellen-Pace Verlauf",
+                        subtitle = "Schwellen-Pace in min/km bei ${state.activeDayHealth.lactateThresholdHr} bpm LTHR",
+                        unit = "/km",
+                        values = ltSlice.map { it.lactateThresholdPaceSecKm.toFloat() },
+                        dateLabels = ltSlice.map { it.date.takeLast(5) },
+                        primaryColor = GarminCyan,
+                        valueFormatter = { sec ->
+                            val s = sec.roundToInt()
+                            String.format("%d:%02d /km", s / 60, s % 60)
+                        },
+                        yAxisFormatter = { sec ->
+                            val s = sec.roundToInt()
+                            String.format("%d:%02d", s / 60, s % 60)
+                        },
+                    )
+                }
+            }
+            add {
+                BodyBatteryRangeChart(
+                    title = "Body Battery Spanne",
+                    subtitle = "Morgen-Maximum vs. Abend-Tiefpunkt",
+                    maxValues = slice.map { it.bodyBatteryAtWake.takeIf { w -> w > 0 } ?: it.bodyBatteryHigh },
+                    minValues = slice.map { it.bodyBatteryLow },
+                    dateLabels = dateLabels,
+                )
+            }
+            add {
+                HistoricalTrendBarChart(
+                    title = "Schritte Verlauf",
+                    subtitle = "Tägliche Schritte im Vergleich zum Tagesziel (${state.activeDayHealth.stepGoal})",
+                    unit = "Schritte",
+                    values = slice.map { it.steps.toFloat() },
+                    secondaryValues = List(slice.size) { state.activeDayHealth.stepGoal.toFloat() },
+                    dateLabels = dateLabels,
+                    primaryColor = GarminCyan,
+                    secondaryColor = EpixEmerald,
+                    secondaryLabel = "Tagesziel",
+                )
+            }
+            add {
+                HistoricalTrendBarChart(
+                    title = "Kalorienverbrauch",
+                    subtitle = "Gesamt-Kalorien pro Tag (Grundumsatz + Aktiv-Kalorien)",
+                    unit = "kcal",
+                    values = slice.map { it.totalCalories.toFloat() },
+                    secondaryValues = slice.map { it.activeCalories.toFloat() },
+                    dateLabels = dateLabels,
+                    primaryColor = SolarAmber,
+                    secondaryColor = HeartCrimson,
+                    secondaryLabel = "Aktiv-kcal",
+                    drawSecondaryAsOverlayBar = true,
+                )
+            }
+            add {
+                HistoricalTrendLineChart(
+                    title = "Trainingsbereitschaft & Schlaf-Score",
+                    subtitle = "Readiness (Smaragd) vs. Schlafqualität (Grau)",
+                    unit = "/100",
+                    values = slice.map { it.trainingReadinessScore.toFloat() },
+                    secondaryValues = slice.map { it.sleepScore.toFloat() },
+                    dateLabels = dateLabels,
+                    primaryColor = EpixEmerald,
+                    secondaryLabel = "Schlaf",
+                )
+            }
+            val acwrZones = listOf(
+                ChartZoneBand(0.0f, 0.8f, "<0.8 Unterforderung", GarminCyan),
+                ChartZoneBand(0.8f, 1.5f, "0.8–1.5 Optimaler Bereich", EpixEmerald),
+                ChartZoneBand(1.5f, 2.0f, "1.5–2.0 Hohe Last", SolarAmber),
+                ChartZoneBand(2.0f, 2.5f, ">2.0 Überlastung", HeartCrimson),
             )
+            add {
+                HistoricalTrendLineChart(
+                    title = "Belastungsverhältnis (ACWR = Akut / Chronisch)",
+                    subtitle = "Optimaler Bereich (0.80 – 1.50) grün markiert (Garmin Connect)",
+                    unit = "Ratio",
+                    values = slice.map { it.loadRatio },
+                    secondaryValues = List(slice.size) { 1.0f },
+                    dateLabels = dateLabels,
+                    primaryColor = EpixEmerald,
+                    secondaryLabel = "Ideal 1.0",
+                    fixedMinVal = 0.0f,
+                    fixedMaxVal = 2.4f,
+                    zoneBands = acwrZones,
+                    zoneColorProvider = { r ->
+                        when {
+                            r > 2.0f -> HeartCrimson
+                            r > 1.5f -> SolarAmber
+                            r >= 0.8f -> EpixEmerald
+                            else -> GarminCyan
+                        }
+                    },
+                    valueFormatter = { v -> String.format("%.2f ACWR", v) },
+                )
+            }
+            add {
+                HistoricalTrendLineChart(
+                    title = "Training Load (Akut 7T vs. Chronisch 28T)",
+                    subtitle = "Firstbeat Akutlast mit täglicher Erholungs-Abnahme vs. 28T Chronisch",
+                    unit = "Load",
+                    values = slice.map { it.acuteLoad.toFloat() },
+                    secondaryValues = slice.map { it.chronicLoad.toFloat() },
+                    dateLabels = dateLabels,
+                    primaryColor = SolarAmber,
+                    secondaryLabel = "Chronisch",
+                )
+            }
+            add {
+                HistoricalTrendLineChart(
+                    title = "HRV Status & 7-Tage Baseline",
+                    subtitle = "Nächtliche Herzfrequenzvariabilität (Violett) vs. 7T-Ø (Grau)",
+                    unit = "ms",
+                    values = slice.map { it.hrvNightlyAvg.toFloat() },
+                    secondaryValues = slice.map { it.hrvWeeklyAvg.toFloat() },
+                    dateLabels = dateLabels,
+                    primaryColor = HrvViolet,
+                    secondaryLabel = "7T-Ø",
+                )
+            }
+            add {
+                HistoricalTrendLineChart(
+                    title = "Ruhepuls-Entwicklung (RHR)",
+                    subtitle = "Indikator für kardiovaskuläre Effizienz & Erholung",
+                    unit = "bpm",
+                    values = slice.map { it.restingHeartRate.toFloat() },
+                    dateLabels = dateLabels,
+                    primaryColor = HeartCrimson,
+                )
+            }
+            val weightSlice = slice.filter { it.weightKg > 0f }
+            if (weightSlice.size >= 2) {
+                val avgWeight = weightSlice.map { it.weightKg }.average().toFloat()
+                val minW = weightSlice.minOf { it.weightKg }
+                val maxW = weightSlice.maxOf { it.weightKg }
+                val weightMinBound = minOf(avgWeight - 1.5f, minW - 0.5f).roundToInt().toFloat()
+                val weightMaxBound = maxOf(avgWeight + 1.5f, maxW + 0.5f).roundToInt().toFloat()
+                add {
+                    HistoricalTrendLineChart(
+                        title = "Gewicht & Körperkomposition",
+                        subtitle = "Körpergewicht in kg im Zeitverlauf (Skala: ${weightMinBound.roundToInt()}–${weightMaxBound.roundToInt()} kg)",
+                        unit = "kg",
+                        values = weightSlice.map { it.weightKg },
+                        dateLabels = weightSlice.map { it.date.takeLast(5) },
+                        primaryColor = GarminCyan,
+                        fixedMinVal = weightMinBound,
+                        fixedMaxVal = weightMaxBound,
+                        valueFormatter = { v -> String.format("%.1f kg", v) },
+                        yAxisFormatter = { v -> String.format("%.0f", v) },
+                    )
+                }
+            }
         }
+        AdaptiveTwoColumnCards(
+            isTwoColumn = isTablet,
+            horizontalSpacing = 14.dp,
+            verticalSpacing = 14.dp,
+            cards = trendCards,
+        )
     }
 }

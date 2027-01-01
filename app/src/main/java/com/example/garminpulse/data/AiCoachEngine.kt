@@ -203,9 +203,9 @@ object AiCoachEngine {
                 steps = listOf(
                     WorkoutStep(1, "WARMUP", "Warm-up Progressiv", 10 * 60, 2, z2Min, z2Max, p2, "Locker von Z1 in Z2 steigern"),
                     WorkoutStep(2, "INTERVAL", "Schwelle Block 1/3", 8 * 60, 4, z4Min, z4Max, p4, "Kontrolliert hart (RPE 7-8/10)"),
-                    WorkoutStep(3, "RECOVERY", "Lockerer Trab 1", 2 * 60, 2, z2Min, z2Max, p1, "Kurze aktive Pause"),
+                    WorkoutStep(3, "RECOVERY", "Lockerer Trab", 2 * 60, 2, z2Min, z2Max, p1, "Kurze aktive Pause"),
                     WorkoutStep(4, "INTERVAL", "Schwelle Block 2/3", 8 * 60, 4, z4Min, z4Max, p4, "Konstante Pace halten"),
-                    WorkoutStep(5, "RECOVERY", "Lockerer Trab 2", 2 * 60, 2, z2Min, z2Max, p1, "Ruhige Atmung"),
+                    WorkoutStep(5, "RECOVERY", "Lockerer Trab", 2 * 60, 2, z2Min, z2Max, p1, "Ruhige Atmung"),
                     WorkoutStep(6, "INTERVAL", "Schwelle Block 3/3", 8 * 60, 4, z4Min, z4Max, p4, "Sauberer Rhythmus bis zum Schluss"),
                     WorkoutStep(7, "COOLDOWN", "Cool-down Zone 1-2", 12 * 60, 1, z1Min, z1Max, p1, "Auslaufen zur Laktat-Verwertung")
                 )
@@ -1070,7 +1070,7 @@ object AiCoachEngine {
                         val repMin = if (bodyMin >= 32) 8 else ((bodyMin - (reps - 1) * 2) / reps).coerceIn(4, 8)
                         repeat(reps) { r ->
                             steps.add(WorkoutStep(order++, "INTERVAL", "Schwelle ${r + 1}/$reps", repMin * 60, 4, z4Min, z4Max, p4, "Kontrolliert hart ($p4)"))
-                            if (r < reps - 1) steps.add(WorkoutStep(order++, "RECOVERY", "Trabpause ${r + 1}", 2 * 60, 1, z1Min, z1Max, p1, "Puls senken"))
+                            if (r < reps - 1) steps.add(WorkoutStep(order++, "RECOVERY", "Trabpause", 2 * 60, 1, z1Min, z1Max, p1, "Puls senken"))
                         }
                         2.10f
                     }
@@ -1080,7 +1080,7 @@ object AiCoachEngine {
                         val recMin = if (bodyMin >= 26) 3 else 2
                         repeat(reps) { r ->
                             steps.add(WorkoutStep(order++, "INTERVAL", "VO2max ${r + 1}/$reps", repMin * 60, 5, z5Min, z5Max, p5, "Hohe Frequenz ($p5)"))
-                            if (r < reps - 1) steps.add(WorkoutStep(order++, "RECOVERY", "Trabpause ${r + 1}", recMin * 60, 1, z1Min, z1Max, p1, "Tief durchatmen"))
+                            if (r < reps - 1) steps.add(WorkoutStep(order++, "RECOVERY", "Trabpause", recMin * 60, 1, z1Min, z1Max, p1, "Tief durchatmen"))
                         }
                         2.30f
                     }
