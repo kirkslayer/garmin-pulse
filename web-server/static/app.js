@@ -3,7 +3,7 @@ import {
   renderPerformanceTab,
   renderActivitiesTab,
   renderHistoryTab,
-} from "./views.js?v=4";
+} from "./views.js?v=5";
 
 const STORAGE_TOKEN_KEY = "garminpulse_sync_token";
 const STORAGE_THEME_KEY = "garminpulse_theme_mode";
@@ -1144,7 +1144,7 @@ function renderDetails() {
 
       <div class="btn-row">
         <button class="btn ${d.intervalsConfigured ? "btn-emerald" : "btn-tonal"}" id="pushWatchBtn" ${d.intervalsConfigured ? "" : "title='Intervals.icu in .env hinterlegen'"}>
-          <span class="material-symbols-rounded" style="font-size:16px">bolt</span>${d.intervalsConfigured ? "An epix Pro senden" : "Intervals nicht konfig."}
+          <span class="material-symbols-rounded" style="font-size:16px">bolt</span>${d.intervalsConfigured ? "An Uhr senden" : "Intervals nicht konfig."}
         </button>
         ${isStrength && !matched ? `
           <button class="btn ${item.isCompleted ? "btn-outline-emerald" : "btn-outline-violet"}" id="toggleDoneBtn">

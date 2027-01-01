@@ -6,7 +6,7 @@ import {
   renderBarChart,
   renderIntradayChart,
   bindChartTooltips,
-} from "./charts.js?v=4";
+} from "./charts.js?v=5";
 
 function esc(s) {
   return String(s ?? "")
@@ -657,7 +657,7 @@ export function renderActivitiesTab(el, state, actions) {
           ${selected.trainingEffectLabel ? `<span class="badge badge-muted">${esc(selected.trainingEffectLabel)}</span>` : ""}
         </div>
         <h2 class="details-title" style="margin-top:2px;">${esc(selected.name)}</h2>
-        <div class="card-sub">${esc(selected.deviceName || "Garmin epix Pro")}</div>
+        <div class="card-sub">${esc(selected.deviceName || "Garmin-Uhr")}</div>
 
         <div class="kpi-grid-4 tnum" style="margin-top:6px;">
           ${!isStrength && km >= 0.1 ? `<div class="kpi-box"><div class="kpi-label">Distanz</div><div class="kpi-val">${fmtDec(km, 2)} km</div></div>` : ""}

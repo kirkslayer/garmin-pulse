@@ -584,10 +584,19 @@ private fun GarminTopHeaderBar(
                     maxLines = 1,
                 )
                 val syncTimeStr = state.todayHealth?.formatGarminSyncTime().orEmpty()
-                val subtitle = if (syncTimeStr.isNotBlank()) {
-                    "epix Pro • Stand $syncTimeStr"
-                } else {
-                    "epix Pro • Verbunden"
+                val deviceLabel = state.apiConfig.watchModel.trim()
+                    .ifBlank { state.activities.firstOrNull()?.deviceName?.trim().orEmpty() }
+                    .ifBlank { "Garmin" }
+                val hasGarminKey = state.apiConfig.personalApiKey.isNotBlank() || state.apiConfig.bearerToken.isNotBlank()
+                val hasPiSync = state.apiConfig.syncServerUrl.isNotBlank()
+                val hasData = state.healthHistory.isNotEmpty()
+                val subtitle = when {
+                    syncTimeStr.isNotBlank() -> "$deviceLabel • Stand $syncTimeStr"
+                    hasData && hasPiSync && !hasGarminKey -> "Webserver-Sync • Stand ${state.todayHealth?.date.orEmpty()}"
+                    hasData -> "$deviceLabel • Synchronisiert"
+                    hasGarminKey -> "Garmin Connect • Bereit zum Sync"
+                    hasPiSync -> "Webserver-Sync • Bereit"
+                    else -> "Nicht verbunden • Einrichtung in Einstellungen"
                 }
                 Text(
                     text = subtitle,
@@ -610,7 +619,7 @@ private fun GarminTopHeaderBar(
                             if (launchIntent != null) {
                                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 context.startActivity(launchIntent)
-                                Toast.makeText(context, "Garmin Connect geöffnet – Bluetooth-Sync zur epix Pro startet...", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Garmin Connect geöffnet – Bluetooth-Sync zur Uhr startet...", Toast.LENGTH_SHORT).show()
                             } else {
                                 Toast.makeText(context, "Garmin Connect App nicht installiert", Toast.LENGTH_SHORT).show()
                             }
@@ -717,7 +726,7 @@ private fun GarminTopHeaderBar(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Cloud-Stand epix Pro:", fontSize = 12.sp, color = TextSecondary)
+                            Text("Cloud-Stand:", fontSize = 12.sp, color = TextSecondary)
                             Text(
                                 text = if (syncTimeStr.isNotBlank()) syncTimeStr else "Noch nicht synchronisiert",
                                 fontSize = 12.sp,
@@ -727,7 +736,7 @@ private fun GarminTopHeaderBar(
                         }
                     }
                     Text(
-                        text = "Deine Garmin epix Pro speichert Schritte, Puls und Body Battery lokal auf der Uhr und überträgt sie per Bluetooth an Garmin Connect.\n\n" +
+                        text = "Deine Garmin-Uhr speichert Schritte, Puls und Body Battery lokal auf der Uhr und überträgt sie per Bluetooth an Garmin Connect.\n\n" +
                             "1. Tippe auf „Garmin Connect öffnen“, damit die Uhr per Bluetooth synchronisiert.\n" +
                             "2. Sobald der Kreis in Garmin Connect voll ist, tippe hier auf „Cloud-Sync“, um die neuesten Daten zu laden.",
                         fontSize = 12.sp,

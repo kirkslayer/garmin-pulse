@@ -398,14 +398,20 @@ fun TodayDashboardTab(
                                     color = TextSecondary,
                                 )
                                 Text(
-                                    text = "${today.weightKg} kg",
+                                    text = if (today.weightKg > 0f) "${today.weightKg} kg" else "–",
                                     fontSize = 20.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = TextPrimary,
                                     style = TextStyle(fontFeatureSettings = "tnum"),
                                 )
                                 Text(
-                                    text = "BMI ${today.bmi} • Fitness-Alter ${today.fitnessAge} J.",
+                                    text = if (today.weightKg > 0f || today.bmi > 0f || today.fitnessAge > 0f) {
+                                        val bmiPart = if (today.bmi > 0f) "BMI ${today.bmi}" else "BMI –"
+                                        val faPart = if (today.fitnessAge > 0f) "Fitness-Alter ${today.fitnessAge} J." else "Fitness-Alter –"
+                                        "$bmiPart • $faPart"
+                                    } else {
+                                        "Noch keine Waagen-Daten"
+                                    },
                                     fontSize = 12.sp,
                                     color = TextSecondary,
                                 )
@@ -437,9 +443,27 @@ fun TodayDashboardTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        CleanMetricBox("Körperfett", "${today.bodyFatPct} %", "Ziel ${today.fitnessAgeBodyFatTarget}%", SolarAmber, Modifier.weight(1f))
-                        CleanMetricBox("Muskelmasse", "${today.muscleMassKg} kg", "Wasser ${today.bodyWaterPct}%", EpixEmerald, Modifier.weight(1f))
-                        CleanMetricBox("Fitness-Alter", "${today.fitnessAge} J.", "Ziel ${today.achievableFitnessAge} J.", HrvViolet, Modifier.weight(1f))
+                        CleanMetricBox(
+                            "Körperfett",
+                            if (today.bodyFatPct > 0f) "${today.bodyFatPct} %" else "–",
+                            if (today.fitnessAgeBodyFatTarget > 0f) "Ziel ${today.fitnessAgeBodyFatTarget}%" else "–",
+                            SolarAmber,
+                            Modifier.weight(1f),
+                        )
+                        CleanMetricBox(
+                            "Muskelmasse",
+                            if (today.muscleMassKg > 0f) "${today.muscleMassKg} kg" else "–",
+                            if (today.bodyWaterPct > 0f) "Wasser ${today.bodyWaterPct}%" else "–",
+                            EpixEmerald,
+                            Modifier.weight(1f),
+                        )
+                        CleanMetricBox(
+                            "Fitness-Alter",
+                            if (today.fitnessAge > 0f) "${today.fitnessAge} J." else "–",
+                            if (today.achievableFitnessAge > 0f) "Ziel ${today.achievableFitnessAge} J." else "–",
+                            HrvViolet,
+                            Modifier.weight(1f),
+                        )
                     }
                 }
             }

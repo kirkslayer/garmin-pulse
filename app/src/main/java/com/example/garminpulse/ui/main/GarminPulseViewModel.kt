@@ -778,7 +778,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
             _state.update {
                 it.copy(
                     isSendingWeekToWatch = true,
-                    statusBannerMessage = "Sende ${targets.size} Einheiten dieser Woche an Garmin epix Pro...",
+                    statusBannerMessage = "Sende ${targets.size} Einheiten dieser Woche an deine Garmin-Uhr...",
                 )
             }
             var successCount = 0
@@ -804,7 +804,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                 it.copy(
                     isSendingWeekToWatch = false,
                     statusBannerMessage = if (lastError == null) {
-                        "$successCount von ${targets.size} Einheiten an epix Pro gesendet."
+                        "$successCount von ${targets.size} Einheiten an deine Uhr gesendet."
                     } else {
                         "$successCount von ${targets.size} gesendet • Fehler: $lastError"
                     },
@@ -856,7 +856,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
             _state.update {
                 it.copy(
                     isSyncing = true,
-                    statusBannerMessage = "Sende „${workout.title}“ an Garmin epix Pro...",
+                    statusBannerMessage = "Sende „${workout.title}“ an deine Garmin-Uhr...",
                 )
             }
             val result = repository.sendWorkoutToEpixWatch(
@@ -869,7 +869,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
             _state.update {
                 it.copy(
                     isSyncing = false,
-                    statusBannerMessage = result.getOrElse { err -> "epix Pro: ${err.message}" },
+                    statusBannerMessage = result.getOrElse { err -> "Uhr-Sync: ${err.message}" },
                 )
             }
         }
@@ -1263,7 +1263,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                     coachReasoning = "5x 400m Intervalle mit Trabpausen für maximale VO2max-Reize bei kompakter Gesamtdauer.",
                     estimatedTrainingLoad = 62,
                     estimatedDurationMinutes = 32,
-                    targetWatchModel = "Garmin epix Pro (Gen 2)",
+                    targetWatchModel = "Garmin-Uhr",
                     steps = listOf(
                         WorkoutStep(
                             stepOrder = 1,
@@ -1313,7 +1313,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                     syncedToWatch = false,
                 ).alignWithGarminHrZones(today.hrZoneFloors, today.maxHrConfigured)
                 LocalCoachResult(
-                    displayText = "Alles klar, du willst es wissen! Hier ist deine Einheit 'The Hard & Short' (5x 400m Intervalle, 32 min). Ich habe das Training direkt für dich erstellt und unten angehängt – du kannst es mit einem Klick auf deine epix Pro senden!",
+                    displayText = "Alles klar, du willst es wissen! Hier ist deine Einheit 'The Hard & Short' (5x 400m Intervalle, 32 min). Ich habe das Training direkt für dich erstellt und unten angehängt – du kannst es mit einem Klick auf deine Uhr senden!",
                     workout = intervalWorkout,
                 )
             }
@@ -1349,7 +1349,7 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
             }
             else -> {
                 LocalCoachResult(
-                    displayText = "Basierend auf deinen heutigen Garmin Epix Pro Daten (Bereitschaft ${today.trainingReadinessScore}/100, Ruhepuls ${today.restingHeartRate} bpm, Body Battery ${today.bodyBatteryCurrent}) empfehle ich dir: " +
+                    displayText = "Basierend auf deinen heutigen Garmin-Daten (Bereitschaft ${today.trainingReadinessScore}/100, Ruhepuls ${today.restingHeartRate} bpm, Body Battery ${today.bodyBatteryCurrent}) empfehle ich dir: " +
                     "${workout?.title ?: "Einen lockeren Grundlagenlauf"}. Achte besonders auf eine saubere Schrittfrequenz (~168–172 spm) und lockere Schultern."
                 )
             }

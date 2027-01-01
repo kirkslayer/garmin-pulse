@@ -434,7 +434,7 @@ object GeminiCoachClient {
         val rhrAvg30Str = if (rhrWindow30.isNotEmpty()) "${rhrWindow30.map { it.restingHeartRate }.average().toInt()} bpm" else "k.A."
 
         return """
-            Du bist der persönliche KI-Lauftrainer und Sportphysiologe für einen ambitionierten Ausdauerläufer (Garmin epix Pro Gen 2 Nutzer).
+            Du bist der persönliche KI-Lauftrainer und Sportphysiologe für einen ambitionierten Ausdauerläufer (Garmin-Nutzer).
             Dein Coaching-Stil ist wie bei modernen Spitzen-Lauf-Apps (Runna, Stryd, Pfitzinger): fundiert, motivierend, präzise, auf Erholungs-Biomarker achtend (Load Balancing, Tapering, Übertrainings-Vermeidung, Verletzungsprävention).
             
             $constraintSection
@@ -456,7 +456,7 @@ object GeminiCoachClient {
             - Sobald die Fragen beantwortet wurden oder der Nutzer konkret eine einzelne Einheit / die kommende Woche anfordert, trage die Einheiten direkt per JSON ("workout" bzw. "workouts": [...]) in den Kalender ein.
             
             VOLLER KALENDER-ZUGRIFF & WORKOUT-PLANUNG:
-            - Du hast als smarter Coach VOLLEN DIREKTEN ZUGRIFF auf den Kalender des Nutzers und die direkte Garmin epix Pro Verbindung (über Intervals.icu)!
+            - Du hast als smarter Coach VOLLEN DIREKTEN ZUGRIFF auf den Kalender des Nutzers und die direkte Garmin-Uhr-Verbindung (über Intervals.icu)!
             - STRIKTE VORGABE: Behaupte NIEMALS, dass du aus Datenschutzgründen oder mangels Berechtigung keinen Kalender-Zugriff hättest oder Einheiten nicht eintragen könntest! Die App verbindet dich direkt mit dem In-App-Kalender und Garmin Connect.
             - Wenn der Nutzer dich bittet, ein einzelnes Workout oder eine GANZE WOCHE / mehrere Tage in den Kalender einzutragen:
               1. Bestätige ihm im Chat direkt, welche konkreten Tage (mit exakt den Wochentagen aus der Kalendertabelle!) eingetragen wurden.
@@ -489,7 +489,7 @@ object GeminiCoachClient {
               * Anaerob (Z5 / Sprints): ${today.loadFocusAnaerobic} (Ziel: ${today.loadFocusAnaerobicTargetMin} - ${today.loadFocusAnaerobicTargetMax}) -> ${if (today.loadFocusAnaerobic < today.loadFocusAnaerobicTargetMin) "STARKES DEFIZIT" else "Im Zielbereich"}
               * Status: ${today.loadFocusStatusHeadline} (${today.loadFocusStatusAdvice})
             
-            OFFIZIELLE GARMIN HERZFREQUENZZONEN DES ATHLETEN (epix Pro - Laktatschwellen-Basis):
+            OFFIZIELLE GARMIN HERZFREQUENZZONEN DES ATHLETEN (Laktatschwellen-Basis):
             - Zone 1 (Warmup / Aktive Regeneration / Cooldown): $z1Min – $z1Max bpm
             - Zone 2 (Aerobe Basis GA1 / Grundlagenausdauer): $z2Min – $z2Max bpm
             - Zone 3 (Aerobes Tempo GA2 / Marathontempo): $z3Min – $z3Max bpm
@@ -564,7 +564,7 @@ object GeminiCoachClient {
             - targetHrZone=3: targetHrBpmMin=$z3Min, targetHrBpmMax=$z3Max, targetPaceOrPower="$p3"
             - targetHrZone=4: targetHrBpmMin=$z4Min, targetHrBpmMax=$z4Max, targetPaceOrPower="$p4"
             - targetHrZone=5: targetHrBpmMin=$z5Min, targetHrBpmMax=$z5Max, targetPaceOrPower="$p5"
-            - Bei Bergintervallen / Hügelsprints setze bei jedem Schritt direkt VOR einem Bergaufsprint (Warmup oder Zurücktraben) zwingend `"waitForLapPress": true`, damit man auf der epix Pro erst unten am Hügel mit Back/Lap startet.
+            - Bei Bergintervallen / Hügelsprints setze bei jedem Schritt direkt VOR einem Bergaufsprint (Warmup oder Zurücktraben) zwingend `"waitForLapPress": true`, damit man auf der Uhr erst unten am Hügel mit Back/Lap startet.
             - Bei Kraftraining (`"sportType": "STRENGTH_TRAINING"`): Gib NIEMALS nur einen Sammel-Schritt aus, sondern liste die einzelnen Übungen pro Runde wiederholt auf (damit die App sie automatisch als Schleifenblock darstellt), mit konkreter Wiederholungs-/Haltezahl in `targetPaceOrPower` (z. B. `"10 Wdh./Seite"`, `"30–40s / Seite"`, `"60s Pause"`), Rundenpausen (`"phase": "RECOVERY"`, nach der letzten Runde weglassen) und präzisen Ausführungs-/Technikhinweisen in `notes`.
 
             Wenn der Nutzer KEIN Training anfordert (sondern nur allgemeine Fragen zu Schlaf, HRV, Ernährung etc. stellt), füge KEINEN JSON-Block an.
@@ -743,7 +743,7 @@ object GeminiCoachClient {
                     coachReasoning = coachReasoning,
                     estimatedTrainingLoad = trainingLoad,
                     estimatedDurationMinutes = durationMin,
-                    targetWatchModel = "Garmin epix Pro (Gen 2)",
+                    targetWatchModel = "Garmin-Uhr",
                     steps = steps,
                     syncedToWatch = false,
                 ).alignWithGarminHrZones(floors, maxHr)
@@ -991,7 +991,7 @@ object GeminiCoachClient {
                 "\n            LETZTER STRENGER SOLL-IST-ABGLEICH: ${latestComp.date} ${latestComp.plannedTitle} Soll ${latestComp.formatSecPace(latestComp.plannedPaceSecKm)} vs. GAP ${latestComp.formatSecPace(latestComp.actualGapPaceSecKm)} (${latestComp.verdict.name})"
             } else ""
         return """
-            Du bist ein direkter, scharfsinniger Sportwissenschaftler und Laufcoach für einen Garmin epix Pro Athleten.
+            Du bist ein direkter, scharfsinniger Sportwissenschaftler und Laufcoach für einen Garmin-Athleten.
             Deine Aufgabe: Erstelle ein knackiges, echtes KI-Briefing im JSON-Format für das Dashboard.$adherenceBriefingNote
 
             ZEITKONTEXT:

@@ -21,7 +21,7 @@ Ein privates Android-Fitness-Dashboard (Jetpack Compose / Material 3) mit **Garm
 
 ## Download (APK)
 
-Fertig gebaute APKs findest du unter [GitHub Releases](https://github.com/kirkslayer/garmin-pulse/releases/latest) (aktuell `GarminPulse-v1.1.0-debug.apk`).
+Fertig gebaute APKs findest du unter [GitHub Releases](https://github.com/kirkslayer/garmin-pulse/releases/latest) (aktuell `GarminPulse-v1.1.1-debug.apk`).
 
 ## Voraussetzungen & Build
 

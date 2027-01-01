@@ -65,7 +65,7 @@ class IntervalsIcuClient {
             val responseText = readResponseBody(conn, code)
 
             if (code in 200..299) {
-                "✅ Workout „${workout.title}“ an Intervals.icu gesendet! Garmin Connect & epix Pro synchronisieren es automatisch."
+                "✅ Workout „${workout.title}“ an Intervals.icu gesendet! Garmin Connect & deine Uhr synchronisieren es automatisch."
             } else {
                 throw IllegalStateException("Intervals.icu HTTP $code: $responseText")
             }

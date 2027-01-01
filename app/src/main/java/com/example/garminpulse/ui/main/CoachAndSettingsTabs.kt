@@ -3367,7 +3367,7 @@ private fun MultiWorkoutBatchCard(
                             IconButton(onClick = { onSendSingle(sw) }, modifier = Modifier.size(30.dp)) {
                                 Icon(
                                     imageVector = if (hasDirectPush) Icons.Rounded.Bolt else Icons.Rounded.Watch,
-                                    contentDescription = "An epix Pro senden",
+                                    contentDescription = "An Uhr senden",
                                     tint = EpixEmerald,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -3562,7 +3562,7 @@ private fun SingleWorkoutChatCard(
                 Icon(if (hasDirectPush) Icons.Rounded.Bolt else Icons.Rounded.Watch, null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (hasDirectPush) "An epix Pro senden" else "Als .FIT exportieren",
+                    text = if (hasDirectPush) "An Uhr senden" else "Als .FIT exportieren",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -4080,7 +4080,7 @@ private fun SelectedWorkoutDetailsCard(
                 ) {
                     Icon(if (hasDirectPush) Icons.Rounded.Bolt else Icons.Rounded.Watch, null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text(if (hasDirectPush) "An epix Pro senden" else ".FIT exportieren", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text(if (hasDirectPush) "An Uhr senden" else ".FIT exportieren", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
             }
 
@@ -5588,7 +5588,7 @@ fun ApiAndWatchSettingsTab(
                 }
 
                 Text(
-                    text = "Überträgt geplante Workouts automatisch in deinen Garmin-Kalender & auf die epix Pro.",
+                    text = "Überträgt geplante Workouts automatisch in deinen Garmin-Kalender & auf deine Uhr.",
                     fontSize = 12.sp,
                     color = TextSecondary,
                 )
@@ -6111,7 +6111,7 @@ fun ApiAndWatchSettingsTab(
                 }
 
                 Text(
-                    text = "Überträgt geplante Workouts automatisch in deinen Garmin-Kalender & auf die epix Pro.",
+                    text = "Überträgt geplante Workouts automatisch in deinen Garmin-Kalender & auf deine Uhr.",
                     fontSize = 12.sp,
                     color = TextSecondary,
                 )

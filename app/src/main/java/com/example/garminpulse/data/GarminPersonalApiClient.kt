@@ -46,25 +46,25 @@ data class DailyWeightSnapshot(
 )
 
 data class RealBiometrics(
-    val fitnessAge: Float = 33.6f,
-    val achievableFitnessAge: Float = 32.6f,
-    val chronologicalAge: Int = 38,
-    val bodyFatTarget: Float = 16.8f,
-    val vigorousDaysAvg: Float = 1.5f,
-    val vigorousMinutesAvg: Float = 100.6f,
-    val bmi: Float = 24.6f,
-    val lactateThresholdHr: Int = 166,
+    val fitnessAge: Float = 0f,
+    val achievableFitnessAge: Float = 0f,
+    val chronologicalAge: Int = 0,
+    val bodyFatTarget: Float = 0f,
+    val vigorousDaysAvg: Float = 0f,
+    val vigorousMinutesAvg: Float = 0f,
+    val bmi: Float = 0f,
+    val lactateThresholdHr: Int = 0,
     val maxHrConfigured: Int = 187,
-    val defaultRestingHr: Int = 45,
+    val defaultRestingHr: Int = 0,
     val hrZoneFloors: List<Int> = listOf(111, 133, 151, 159, 163),
-    val weightKg: Float = 88.5f,
-    val weightDeltaKg: Float = -0.3f,
-    val bodyFatPct: Float = 21.8f,
-    val bodyWaterPct: Float = 52.0f,
-    val muscleMassKg: Float = 56.6f,
-    val boneMassKg: Float = 3.43f,
-    val visceralFatRating: Int = 16,
-    val physiqueRating: Int = 3,
+    val weightKg: Float = 0f,
+    val weightDeltaKg: Float = 0f,
+    val bodyFatPct: Float = 0f,
+    val bodyWaterPct: Float = 0f,
+    val muscleMassKg: Float = 0f,
+    val boneMassKg: Float = 0f,
+    val visceralFatRating: Int = 0,
+    val physiqueRating: Int = 0,
     val weightByDate: Map<String, Float> = emptyMap(),
     val weightSnapshotsByDate: Map<String, DailyWeightSnapshot> = emptyMap(),
 )
@@ -930,16 +930,16 @@ class GarminPersonalApiClient {
 
     private fun fetchRealBiometrics(bearerToken: String, oldestStr: String, todayStr: String): RealBiometrics {
         val faObj = getJsonOrNull(bearerToken, "/fitnessage-service/fitnessage/v2/$todayStr")?.jsonObject
-        val fitAge = ((faObj?.double("fitnessAge") ?: 33.6) * 10.0).roundToInt() / 10f
-        val achAge = ((faObj?.double("achievableFitnessAge") ?: 32.6) * 10.0).roundToInt() / 10f
-        val chronoAge = faObj?.int("chronologicalAge") ?: 38
+        val fitAge = ((faObj?.double("fitnessAge") ?: 0.0) * 10.0).roundToInt() / 10f
+        val achAge = ((faObj?.double("achievableFitnessAge") ?: 0.0) * 10.0).roundToInt() / 10f
+        val chronoAge = faObj?.int("chronologicalAge") ?: 0
         val compsObj = faObj?.get("components")?.jsonObject
-        val bmiFromFa = ((compsObj?.get("bmi")?.jsonObject?.double("value") ?: 24.6) * 10.0).roundToInt() / 10f
+        val bmiFromFa = ((compsObj?.get("bmi")?.jsonObject?.double("value") ?: 0.0) * 10.0).roundToInt() / 10f
         val fatFromFa = compsObj?.get("bodyFat")?.jsonObject?.double("value")
-        val fatTargetFromFa = ((compsObj?.get("bodyFat")?.jsonObject?.double("targetValue") ?: 16.8) * 10.0).roundToInt() / 10f
-        val vigDaysFromFa = ((compsObj?.get("vigorousDaysAvg")?.jsonObject?.double("value") ?: 1.5) * 10.0).roundToInt() / 10f
-        val vigMinsFromFa = ((compsObj?.get("vigorousMinutesAvg")?.jsonObject?.double("value") ?: 100.6) * 10.0).roundToInt() / 10f
-        val rhrFromFa = compsObj?.get("rhr")?.jsonObject?.int("value") ?: 45
+        val fatTargetFromFa = ((compsObj?.get("bodyFat")?.jsonObject?.double("targetValue") ?: 0.0) * 10.0).roundToInt() / 10f
+        val vigDaysFromFa = ((compsObj?.get("vigorousDaysAvg")?.jsonObject?.double("value") ?: 0.0) * 10.0).roundToInt() / 10f
+        val vigMinsFromFa = ((compsObj?.get("vigorousMinutesAvg")?.jsonObject?.double("value") ?: 0.0) * 10.0).roundToInt() / 10f
+        val rhrFromFa = compsObj?.get("rhr")?.jsonObject?.int("value") ?: 0
 
         val hrzArr = getJsonOrNull(bearerToken, "/biometric-service/heartRateZones/v2") as? JsonArray
         hrzArr?.forEach { elem ->
@@ -954,7 +954,7 @@ class GarminPersonalApiClient {
         val firstHrz = hrzArr?.firstOrNull {
             runCatching { it.jsonObject.str("sport")?.equals("RUNNING", ignoreCase = true) == true }.getOrDefault(false)
         }?.jsonObject ?: hrzArr?.firstOrNull()?.jsonObject
-        val lthr = firstHrz?.int("lactateThresholdHeartRateUsed") ?: 166
+        val lthr = firstHrz?.int("lactateThresholdHeartRateUsed") ?: 0
         val maxHr = firstHrz?.int("maxHeartRateUsed") ?: 187
         val rhrUsed = firstHrz?.int("restingHeartRateUsed") ?: rhrFromFa
         val z1 = firstHrz?.int("zone1Floor") ?: 111
@@ -969,8 +969,8 @@ class GarminPersonalApiClient {
         val summaries = weightObj?.get("dailyWeightSummaries") as? JsonArray
         val weightMap = mutableMapOf<String, Float>()
         val snapshotMap = mutableMapOf<String, DailyWeightSnapshot>()
-        var latestWeightG = 88500.0
-        var latestDeltaG = -300.0
+        var latestWeightG = 0.0
+        var latestDeltaG = 0.0
         var latestBmi: Double? = null
         var latestFat: Double? = null
         var latestWater: Double? = null
@@ -1020,12 +1020,12 @@ class GarminPersonalApiClient {
         val finalWeightKg = ((latestWeightG / 1000.0) * 10.0).roundToInt() / 10f
         val finalDeltaKg = ((latestDeltaG / 1000.0) * 10.0).roundToInt() / 10f
         val finalBmi = (((latestBmi ?: totalAvg?.double("bmi") ?: bmiFromFa.toDouble()) * 10.0).roundToInt() / 10f)
-        val finalFat = (((latestFat ?: fatFromFa ?: totalAvg?.double("bodyFat") ?: 21.8) * 10.0).roundToInt() / 10f)
-        val finalWater = (((latestWater ?: totalAvg?.double("bodyWater") ?: 52.0) * 10.0).roundToInt() / 10f)
-        val finalMuscleKg = ((((latestMuscleG ?: totalAvg?.double("muscleMass") ?: 56630.0) / 1000.0) * 10.0).roundToInt() / 10f)
-        val finalBoneKg = ((((latestBoneG ?: totalAvg?.double("boneMass") ?: 3430.0) / 1000.0) * 100.0).roundToInt() / 100f)
-        val finalVisceral = latestVisceral ?: totalAvg?.int("visceralFat") ?: 16
-        val finalPhysique = latestPhysique ?: totalAvg?.int("physiqueRating") ?: 3
+        val finalFat = (((latestFat ?: fatFromFa ?: totalAvg?.double("bodyFat") ?: 0.0) * 10.0).roundToInt() / 10f)
+        val finalWater = (((latestWater ?: totalAvg?.double("bodyWater") ?: 0.0) * 10.0).roundToInt() / 10f)
+        val finalMuscleKg = ((((latestMuscleG ?: totalAvg?.double("muscleMass") ?: 0.0) / 1000.0) * 10.0).roundToInt() / 10f)
+        val finalBoneKg = ((((latestBoneG ?: totalAvg?.double("boneMass") ?: 0.0) / 1000.0) * 100.0).roundToInt() / 100f)
+        val finalVisceral = latestVisceral ?: totalAvg?.int("visceralFat") ?: 0
+        val finalPhysique = latestPhysique ?: totalAvg?.int("physiqueRating") ?: 0
 
         return RealBiometrics(
             fitnessAge = fitAge,
@@ -2407,7 +2407,7 @@ class GarminPersonalApiClient {
             workoutActivePaceSecPerKm = activeIntervalPaceSecKm,
             polarRunningIndex = polarRi,
             polarRunningRating = polarRating,
-            deviceName = "Garmin epix Pro (Gen 2)",
+            deviceName = "",
             hrZoneMinutes = zones,
             powerZoneMinutes = powerZones,
             splits = finalSplits,

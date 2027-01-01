@@ -49,8 +49,8 @@ data class DailyHealthSummary(
     val hrvNightlyAvg: Int,
     val hrvWeeklyAvg: Int,
     val hrv5MinHigh: Int = 0,
-    val hrvBaselineBalancedLow: Int = 37,
-    val hrvBaselineBalancedUpper: Int = 56,
+    val hrvBaselineBalancedLow: Int = 0,
+    val hrvBaselineBalancedUpper: Int = 0,
     val hrvStatus: String, // BALANCED, HIGH, UNBALANCED, LOW
     val hrvFeedbackPhrase: String = "",
     val hrvIntranightValues: List<Int> = emptyList(),
@@ -68,12 +68,12 @@ data class DailyHealthSummary(
     val remSleepMinutes: Int,
     val awakeMinutes: Int,
     val napMinutes: Int = 0,
-    val awakeCount: Int = 1,
-    val sleepStartTimeLocal: String = "23:18",
-    val sleepMidTimeLocal: String = "03:12",
-    val sleepEndTimeLocal: String = "07:06",
-    val sleepNeedMinutes: Int = 470,
-    val nextSleepNeedMinutes: Int = 490,
+    val awakeCount: Int = 0,
+    val sleepStartTimeLocal: String = "",
+    val sleepMidTimeLocal: String = "",
+    val sleepEndTimeLocal: String = "",
+    val sleepNeedMinutes: Int = 0,
+    val nextSleepNeedMinutes: Int = 0,
     val sleepNeedTrainingFeedback: String = "",
     val sleepScoreFeedback: String = "",
     val avgSleepStress: Float = 0f,
@@ -92,41 +92,41 @@ data class DailyHealthSummary(
     val highStressPct: Float = 0f,
     val activeCalories: Int,
     val totalCalories: Int,
-    val spo2Avg: Int = 97,
-    val respirationAvg: Float = 14.0f,
+    val spo2Avg: Int = 0,
+    val respirationAvg: Float = 0f,
     val hydrationMl: Int = 0,
-    val vo2MaxRunning: Float = 47.0f,
+    val vo2MaxRunning: Float = 0f,
     val singleRunVo2Max: Float = 0f,
-    val fitnessAge: Float = 33.6f,
-    val achievableFitnessAge: Float = 32.6f,
-    val chronologicalAge: Int = 38,
-    val fitnessAgeBodyFatTarget: Float = 16.8f,
-    val fitnessAgeVigorousDaysAvg: Float = 1.5f,
-    val fitnessAgeVigorousMinsAvg: Float = 100.6f,
-    val lactateThresholdHr: Int = 166,
-    val lactateThresholdPaceSecKm: Int = 290, // 4:50 /km
-    val lactateThresholdPowerWatts: Int = 432,
+    val fitnessAge: Float = 0f,
+    val achievableFitnessAge: Float = 0f,
+    val chronologicalAge: Int = 0,
+    val fitnessAgeBodyFatTarget: Float = 0f,
+    val fitnessAgeVigorousDaysAvg: Float = 0f,
+    val fitnessAgeVigorousMinsAvg: Float = 0f,
+    val lactateThresholdHr: Int = 0,
+    val lactateThresholdPaceSecKm: Int = 0,
+    val lactateThresholdPowerWatts: Int = 0,
     val maxHrConfigured: Int = 187,
     val hrZoneFloors: List<Int> = listOf(111, 133, 151, 159, 163),
-    val bmi: Float = 24.6f,
-    val weightKg: Float = 88.5f,
-    val weightDeltaKg: Float = -0.3f,
-    val bodyFatPct: Float = 21.8f,
-    val bodyWaterPct: Float = 52.0f,
-    val muscleMassKg: Float = 56.6f,
-    val boneMassKg: Float = 3.43f,
-    val visceralFatRating: Int = 16,
-    val physiqueRating: Int = 3,
-    val trainingReadinessScore: Int = 70,
-    val readinessSleepFactorPct: Int = 75,
-    val readinessRecoveryFactorPct: Int = 70,
-    val readinessHrvFactorPct: Int = 82,
-    val readinessAcuteLoadFactorPct: Int = 75,
-    val readinessSleepHistoryFactorPct: Int = 78,
-    val readinessStressHistoryFactorPct: Int = 74,
+    val bmi: Float = 0f,
+    val weightKg: Float = 0f,
+    val weightDeltaKg: Float = 0f,
+    val bodyFatPct: Float = 0f,
+    val bodyWaterPct: Float = 0f,
+    val muscleMassKg: Float = 0f,
+    val boneMassKg: Float = 0f,
+    val visceralFatRating: Int = 0,
+    val physiqueRating: Int = 0,
+    val trainingReadinessScore: Int = 0,
+    val readinessSleepFactorPct: Int = 0,
+    val readinessRecoveryFactorPct: Int = 0,
+    val readinessHrvFactorPct: Int = 0,
+    val readinessAcuteLoadFactorPct: Int = 0,
+    val readinessSleepHistoryFactorPct: Int = 0,
+    val readinessStressHistoryFactorPct: Int = 0,
     val estimatedRecoveryHours: Int = 0,
-    val acuteLoad: Int = 254,
-    val chronicLoad: Int = 285,
+    val acuteLoad: Int = 0,
+    val chronicLoad: Int = 0,
     val loadFocusLowAerobic: Int = 0,
     val loadFocusHighAerobic: Int = 0,
     val loadFocusAnaerobic: Int = 0,
@@ -195,6 +195,7 @@ data class DailyHealthSummary(
 
     val lactateThresholdPaceFormatted: String
         get() {
+            if (lactateThresholdPaceSecKm <= 0) return "–"
             val m = lactateThresholdPaceSecKm / 60
             val s = lactateThresholdPaceSecKm % 60
             return String.format("%d:%02d /km", m, s)
@@ -390,7 +391,7 @@ data class GarminActivity(
     val workoutActivePaceSecPerKm: Int = 0,
     val polarRunningIndex: Int = 0,
     val polarRunningRating: String = "",
-    val deviceName: String = "Garmin epix Pro (Gen 2)",
+    val deviceName: String = "",
     val hrZoneMinutes: List<Int> = listOf(5, 18, 22, 12, 3), // Z1..Z5
     val powerZoneMinutes: List<Int> = emptyList(), // Z1..Z5
     val splits: List<ActivitySplit> = emptyList(),
@@ -693,7 +694,7 @@ data class StructuredWorkout(
     val coachReasoning: String,
     val estimatedTrainingLoad: Int,
     val estimatedDurationMinutes: Int,
-    val targetWatchModel: String = "Garmin epix Pro (Gen 2)",
+    val targetWatchModel: String = "Garmin-Uhr",
     val steps: List<WorkoutStep>,
     val syncedToWatch: Boolean = false,
 )
@@ -882,7 +883,7 @@ data class ApiConnectionConfig(
     val intervalsApiKey: String = "",
     val syncServerUrl: String = "",
     val syncServerToken: String = "",
-    val watchModel: String = "Garmin epix Pro (Gen 2) Sapphire",
+    val watchModel: String = "",
     val lastSyncTimestamp: Long = 0L,
 )
 
@@ -1134,7 +1135,7 @@ fun formatCyclingPowerZone(zone: Int, ftpWatts: Int = 220): String {
 }
 
 /**
- * Computes exact Garmin epix Pro Heart Rate Zone boundaries (bpm) from the user's
+ * Computes exact Garmin Heart Rate Zone boundaries (bpm) from the user's
  * configured Lactate Threshold or Max HR zone floors.
  */
 fun getGarminHrZoneRange(
@@ -1157,7 +1158,7 @@ fun getGarminHrZoneRange(
 
 /**
  * Re-aligns all workout steps so that [targetHrBpmMin] and [targetHrBpmMax] 100% match
- * the user's official Garmin epix Pro Heart Rate Zones.
+ * the user's official Garmin Heart Rate Zones.
  */
 fun StructuredWorkout.alignWithGarminHrZones(
     floors: List<Int> = listOf(111, 133, 151, 159, 163),

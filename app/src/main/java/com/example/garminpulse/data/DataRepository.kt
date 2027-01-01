@@ -30,8 +30,7 @@ class GarminPulseRepository(private val context: Context) {
             intervalsApiKey = prefs.getString("intervals_api_key", "") ?: "",
             syncServerUrl = prefs.getString("sync_server_url", "") ?: "",
             syncServerToken = prefs.getString("sync_server_token", "") ?: "",
-            watchModel = prefs.getString("watch_model", "Garmin epix Pro (Gen 2) Sapphire")
-                ?: "Garmin epix Pro (Gen 2) Sapphire",
+            watchModel = prefs.getString("watch_model", "") ?: "",
             lastSyncTimestamp = prefs.getLong("last_sync_ts", System.currentTimeMillis()),
         )
     }
@@ -611,7 +610,7 @@ class GarminPulseRepository(private val context: Context) {
 
         val latestHealth = healthRes.getOrNull()?.firstOrNull()
         val syncTimeFormatted = latestHealth?.formatGarminSyncTime().orEmpty()
-        val timeSuffix = if (syncTimeFormatted.isNotBlank()) " (Stand epix Pro: $syncTimeFormatted)" else ""
+        val timeSuffix = if (syncTimeFormatted.isNotBlank()) " (Stand Uhr: $syncTimeFormatted)" else ""
 
         return Result.success(
             "Garmin Connect synchronisiert! • $syncedHealthCount Tage aktualisiert$timeSuffix."
@@ -620,7 +619,7 @@ class GarminPulseRepository(private val context: Context) {
 
     /**
      * Exports a [StructuredWorkout] as a binary Garmin .FIT Workout file and opens the Android share sheet
-     * (or saves to app files) so it can be transferred to the Garmin epix Pro (Gen 2) (GARMIN/NewFiles) or Garmin Connect.
+     * (or saves to app files) so it can be transferred to a Garmin watch (GARMIN/NewFiles) or Garmin Connect.
      */
     fun exportAndShareFitWorkoutFile(
         workout: StructuredWorkout,
@@ -665,7 +664,7 @@ class GarminPulseRepository(private val context: Context) {
             putExtra(Intent.EXTRA_SUBJECT, "Garmin Training: ${workout.title} [${guidanceMode.shortLabel}]")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(shareIntent, "Workout übertragen (.FIT für epix Pro)").apply {
+        val chooser = Intent.createChooser(shareIntent, "Workout übertragen (.FIT für Garmin-Uhr)").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(chooser)
@@ -675,7 +674,7 @@ class GarminPulseRepository(private val context: Context) {
 
     /**
      * Tries direct API push first; if Personal API is read-only or no web token is set,
-     * exports the .FIT workout file for the Garmin epix Pro (Gen 2).
+     * exports the .FIT workout file for the Garmin watch.
      */
     suspend fun sendWorkoutToEpixWatch(
         workout: StructuredWorkout,
@@ -685,7 +684,7 @@ class GarminPulseRepository(private val context: Context) {
     ): Result<String> {
         val config = getApiConfig()
 
-        // 1. Intervals.icu Cloud-to-Cloud Garmin Push (Automatischer Over-The-Air Sync auf die epix Pro)
+        // 1. Intervals.icu Cloud-to-Cloud Garmin Push (Automatischer Over-The-Air Sync auf die Uhr)
         if (config.intervalsAthleteId.isNotBlank() && config.intervalsApiKey.isNotBlank()) {
             val targetDate = workout.targetDate.takeIf { it.isNotBlank() } ?: LocalDate.now().toString()
             val intervalsRes = intervalsClient.pushWorkoutToIntervals(
@@ -706,7 +705,7 @@ class GarminPulseRepository(private val context: Context) {
         // 2. Fallback: .FIT Datei für USB / NewFiles Ordner
         val fitFileRes = exportAndShareFitWorkoutFile(workout, guidanceMode, cyclingGuidanceMode)
         return fitFileRes.map { file ->
-            "✓ .FIT-Workout in Downloads gespeichert (${file.name})! Kopiere die Datei per USB in GARMIN/NewFiles auf der epix Pro."
+            "✓ .FIT-Workout in Downloads gespeichert (${file.name})! Kopiere die Datei per USB in GARMIN/NewFiles auf deiner Garmin-Uhr."
         }
     }
 
@@ -751,8 +750,12 @@ class GarminPulseRepository(private val context: Context) {
         }
         val briefings = getCachedDailyBriefings()
 
-        val remoteHasData = remote.activeTrainingPlan != null || remote.plannedWorkouts.isNotEmpty()
-        if (!forcePush && remoteHasData && remote.updatedAt > localUpdatedAt) {
+        val remoteHasPlan = remote.activeTrainingPlan != null || remote.plannedWorkouts.isNotEmpty()
+        val remoteHasTelemetry = remote.healthHistory.isNotEmpty() || remote.recentActivities.isNotEmpty()
+        val remoteHasData = remoteHasPlan || remoteHasTelemetry
+        val localIsFresh = allHealth.isEmpty() && getPlannedWorkouts().isEmpty() && getActiveTrainingPlan() == null
+
+        if (!forcePush && remoteHasData && (remote.updatedAt > localUpdatedAt || (localIsFresh && remoteHasTelemetry))) {
             val mode = runCatching { CyclingGuidanceMode.valueOf(remote.cyclingGuidanceMode) }
                 .getOrDefault(CyclingGuidanceMode.HEART_RATE)
             prefs.edit().apply {
@@ -768,7 +771,22 @@ class GarminPulseRepository(private val context: Context) {
                 putLong("plan_updated_at", remote.updatedAt)
             }.apply()
 
-            if (allHealth.isNotEmpty() || compactActivities.isNotEmpty()) {
+            val localLatestDate = allHealth.firstOrNull()?.date.orEmpty()
+            val remoteLatestDate = remote.healthHistory.firstOrNull()?.date.orEmpty()
+            var pulledTelemetry = false
+            if (remote.healthHistory.isNotEmpty() && (allHealth.isEmpty() || cfg.personalApiKey.isBlank() || remoteLatestDate > localLatestDate)) {
+                db.upsertDailyHealthList(remote.healthHistory)
+                pulledTelemetry = true
+            }
+            if (remote.recentActivities.isNotEmpty() && (db.getAllActivities().isEmpty() || cfg.personalApiKey.isBlank())) {
+                db.upsertActivities(remote.recentActivities)
+                pulledTelemetry = true
+            }
+            if (remote.dailyBriefings.isNotEmpty()) {
+                remote.dailyBriefings.values.forEach { saveCachedDailyBriefing(it) }
+            }
+
+            if (!pulledTelemetry && (allHealth.isNotEmpty() || compactActivities.isNotEmpty())) {
                 val telemetryPayload = PiSyncPayload(
                     healthSnapshot = allHealth.firstOrNull(),
                     healthHistory = allHealth,
@@ -779,7 +797,21 @@ class GarminPulseRepository(private val context: Context) {
                 )
                 runCatching { syncServerClient.pushTelemetry(url, token, telemetryPayload) }
             }
-            return Result.success("Trainingsplan vom Pi-Server übernommen (${remote.plannedWorkouts.size} Einheiten) & Garmin-Daten aktualisiert.")
+            return Result.success(
+                if (pulledTelemetry) {
+                    "Vom Pi-Server geladen (${remote.plannedWorkouts.size} Einheiten, ${remote.healthHistory.size} Tage, ${remote.recentActivities.size} Aktivitäten)."
+                } else {
+                    "Trainingsplan vom Pi-Server übernommen (${remote.plannedWorkouts.size} Einheiten) & Garmin-Daten aktualisiert."
+                }
+            )
+        }
+
+        // Also pull telemetry even if plan timestamps match or local plan is newer when this device has no Garmin key
+        if (!forcePush && remoteHasTelemetry && cfg.personalApiKey.isBlank() && allHealth.isEmpty()) {
+            if (remote.healthHistory.isNotEmpty()) db.upsertDailyHealthList(remote.healthHistory)
+            if (remote.recentActivities.isNotEmpty()) db.upsertActivities(remote.recentActivities)
+            remote.dailyBriefings.values.forEach { saveCachedDailyBriefing(it) }
+            return Result.success("Garmin-Daten vom Pi-Server geladen (${remote.healthHistory.size} Tage, ${remote.recentActivities.size} Aktivitäten).")
         }
 
         val payload = PiSyncPayload(
