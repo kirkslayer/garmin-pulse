@@ -14,7 +14,14 @@ Ein privates Android-Fitness-Dashboard (Jetpack Compose / Material 3) mit **Garm
   - Strenger **GAP-Soll-Ist-Abgleich** für geplante Lauf-Workouts zur dynamischen Schwellenpace-Anpassung.
 - **KI-Coach (Google Gemini):** Tägliches Briefing, Chat-Analyse und direkte Workout-Erstellung inkl. wählbarem Gemini-Modell per Dropdown.
 - **Uhr-Sync:** Direkter Push geplanter Workouts in Garmin Connect über **Intervals.icu** oder Export als `.FIT`-Datei.
+- **Tagesvorschläge:** 3 flexible Tagesoptionen für **Laufen**, **Rennrad** und **Kraft**.
+- **Geführter Krafttrainings-Timer:** Vollbild-Timer mit 3-2-1-Countdown, Rundenanzeige, Audio-Signalen, Halbzeit-Hinweis (`SEITENWECHSEL`), Pause/`+15s`/Skip und direkter Erledigt-Speicherung.
+- **Responsive Tablet-Layouts:** Adaptive 2-Spalten-Ansichten und seitliche `NavigationRail` ab `600dp` (inkl. Aktivitäten Master-Detail).
 - **Design:** Auto / Hell / Dunkel-Modus, ruhiges Material-Rounded-Design.
+
+## Download (APK)
+
+Fertig gebaute APKs findest du unter [GitHub Releases](https://github.com/kirkslayer/garmin-pulse/releases/latest) (aktuell `GarminPulse-v1.1.0-debug.apk`).
 
 ## Voraussetzungen & Build
 
@@ -29,6 +36,37 @@ Ein privates Android-Fitness-Dashboard (Jetpack Compose / Material 3) mit **Garm
 
 Eine Schritt-für-Schritt-Anleitung für die eigenen Zugangsdaten (Garmin Personal API Key, Google Gemini API Key, Intervals.icu) findest du in [API_SETUP_GUIDE.md](API_SETUP_GUIDE.md).
 
+## Optionale Erweiterung: Raspberry Pi Sync & Web-Dashboard (`web-server/`)
+
+Die Android-App funktioniert vollständig eigenständig ohne eigenen Server. Optional enthält `web-server/` einen schlanken, selbstgehosteten **FastAPI + SQLite**-Server (z. B. für einen Raspberry Pi oder Docker), mit dem sich Smartphone, Tablet und Browser synchronisieren lassen.
+
+- **5-Tab Web-Dashboard** im Stil der App: *Gesundheit* (inkl. echter Intraday-Verläufe & KI-Tagesrückblick), *Leistung* (Readiness-Gauge, 4-Wochen-Belastungsfokus & Z1–Z5-Zonen), *Aktivitäten* (Master-Detail inkl. Splits), *Historie & Trends* (`7T / 30T / 90T`) und *AI Coach* (*Trainingsplan* mit Drag & Drop, 4-Wege-Modal inkl. Tastatur-Dauer, Krafttrainings-Timer & optionalem Gemini-Chat).
+- **Multi-Device-Sync:** Synchronisiert Trainingsplan, geplante Einheiten, Ruhetage, Rad-Einstellungen sowie bis zu 90 Tage Gesundheitsdaten (Intraday der letzten 7 Tage), KI-Tagesrückblicke und 60 Aktivitäten.
+
+### Schnellstart (Raspberry Pi / Linux)
+
+```bash
+cd web-server
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env   # SYNC_TOKEN (und optional INTERVALS_*/GEMINI_*) eintragen
+.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8088
+```
+
+Alternativ per **Docker Compose**:
+
+```bash
+cd web-server
+cp .env.example .env   # SYNC_TOKEN eintragen
+docker compose up -d --build
+```
+
+Für den Dauerbetrieb liegt eine fertige `systemd`-Unit unter [`web-server/garminpulse-web.service`](web-server/garminpulse-web.service) bei.
+
+### App verbinden
+
+In der Android-App unter **Einstellungen → Webserver & Tablet-Sync** die eigene Server-URL und den `SYNC_TOKEN` aus der `.env` eintragen. Beim ersten Sync auf dem Hauptgerät **„Lokal → Server erzwingen“** tippen.
+
 ## Datenschutz
 
-Alle API-Keys, Aktivitäten und Gesundheitsdaten werden ausschließlich lokal auf deinem Android-Gerät gespeichert (`SharedPreferences` und lokale SQLite-Datenbank). Dieses Repository enthält keine persönlichen Keys oder Trainingsdaten.
+Alle API-Keys, Aktivitäten und Gesundheitsdaten werden ausschließlich lokal auf deinem Android-Gerät gespeichert (`SharedPreferences` und lokale SQLite-Datenbank). Bei aktivierter optionaler Server-Erweiterung liegen die synchronisierten Daten ausschließlich in deiner eigenen, per `SYNC_TOKEN` geschützten SQLite-Datenbank auf deinem Server. Dieses Repository enthält keine persönlichen Keys, Domains oder Trainingsdaten.
