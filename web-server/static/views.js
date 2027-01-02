@@ -6,7 +6,7 @@ import {
   renderBarChart,
   renderIntradayChart,
   bindChartTooltips,
-} from "./charts.js?v=5";
+} from "./charts.js?v=12";
 
 function esc(s) {
   return String(s ?? "")
@@ -50,12 +50,13 @@ function fmtShortDay(iso) {
 
 function stressLabel(qualifier, avg) {
   const q = String(qualifier || "").trim().toUpperCase();
-  if (q === "REST" || q === "CALM") return "Entspannt";
+  if (q === "REST" || q === "CALM" || q === "CALM_AWAKE" || q === "RESTFUL") return "Entspannt";
   if (q === "VERY_LOW") return "Sehr niedrig";
   if (q === "LOW") return "Niedrig";
-  if (q === "MEDIUM") return "Mittel";
-  if (q === "HIGH") return "Hoch";
-  if (q === "BALANCED") return "Ausgeglichen";
+  if (q === "MEDIUM" || q === "MODERATE") return "Mittel";
+  if (q === "BALANCED" || q === "BALANCED_DAY") return "Ausgeglichen";
+  if (q === "STRESSFUL" || q === "STRESSFUL_DAY" || q === "HIGH") return "Hoch";
+  if (q === "VERY_STRESSFUL" || q === "VERY_STRESSFUL_DAY" || q === "VERY_HIGH") return "Sehr hoch";
   if (avg >= 1 && avg <= 25) return "Entspannt";
   if (avg >= 26 && avg <= 50) return "Niedrig";
   if (avg >= 51 && avg <= 75) return "Mäßig";
@@ -237,6 +238,68 @@ export function renderHealthTab(el, state, actions) {
   const hasHr = (day.intradayHeartRateValues?.length || 0) >= 2 && (day.intradayHeartRateTimes?.length || 0) >= 2;
   const hasAnyIntraday = hasBb || hasStress || hasHr;
 
+  const dayActs = (state.data.recentActivities || []).filter((a) => String(a.date || "").startsWith(day.date));
+  const dayPlanned = (state.data.plannedWorkouts || []).filter((p) => p.scheduledDate === day.date);
+  const visiblePlanned = dayPlanned.filter((p) => !dayActs.some((a) => sportInfo(a.sportType).key === sportInfo((p.workout || {}).sportType).key));
+  const completedCount = dayActs.length + visiblePlanned.filter((p) => p.isCompleted).length;
+  const openPlannedCount = visiblePlanned.filter((p) => !p.isCompleted).length;
+  const trainingTitle = idx === 0 ? "Training heute" : `Training · ${fmtShortDay(day.date)}`;
+  const todayTrainingHtml = (dayActs.length || visiblePlanned.length) ? `
+    <div class="card stack-sm">
+      <div class="section-head" style="margin-bottom:2px;">
+        <h2 class="card-title">${esc(trainingTitle)}</h2>
+        <div class="badge-row">
+          ${completedCount ? `<span class="badge" style="background:color-mix(in srgb,var(--emerald) 15%,transparent);color:var(--emerald)">${completedCount} absolviert</span>` : ""}
+          ${openPlannedCount ? `<span class="badge" style="background:color-mix(in srgb,var(--cyan) 14%,transparent);color:var(--cyan)">${openPlannedCount} geplant</span>` : ""}
+        </div>
+      </div>
+      ${dayActs.map((a) => {
+        const info = sportInfo(a.sportType);
+        const km = (a.distanceMeters || 0) / 1000;
+        const mins = Math.round((a.durationSeconds || 0) / 60);
+        const parts = [];
+        if (km >= 0.1) parts.push(`${fmtDec(km, 1)} km`);
+        parts.push(`${mins} Min.`);
+        if ((a.elevationGainMeters || 0) > 0) parts.push(`+${a.elevationGainMeters} hm`);
+        if (info.key === "CYCLING" && (a.avgSpeedKmh || 0) > 0) parts.push(`${fmtDec(a.avgSpeedKmh, 1)} km/h`);
+        else if (info.key !== "STRENGTH" && (a.avgPaceSecPerKm || 0) > 0) parts.push(fmtPace(a.avgPaceSecPerKm));
+        if ((a.avgHeartRate || 0) > 0) parts.push(`Ø ${a.avgHeartRate} bpm`);
+        parts.push(`Load ${a.trainingLoad || a.cardioLoadGoogle || 0}`);
+        return `
+          <button type="button" class="act-list-item" data-health-act="${a.activityId}" style="--act-c:${info.color}">
+            <div class="sport-icon-box" style="background:color-mix(in srgb,${info.color} 16%,transparent);color:${info.color}">
+              <span class="material-symbols-rounded">${info.icon}</span>
+            </div>
+            <div class="day-info">
+              <div class="w-title">${esc(a.name)}</div>
+              <div class="w-meta tnum">${esc(parts.join(" · "))}</div>
+            </div>
+            <span class="badge" style="background:color-mix(in srgb,var(--emerald) 16%,transparent);color:var(--emerald)">Absolviert</span>
+          </button>
+        `;
+      }).join("")}
+      ${visiblePlanned.map((p) => {
+        const w = p.workout || {};
+        const info = sportInfo(w.sportType);
+        const isDone = Boolean(p.isCompleted) || dayActs.some((a) => sportInfo(a.sportType).key === info.key);
+        const parts = [`${w.estimatedDurationMinutes || 0} Min.`, `Load ${w.estimatedTrainingLoad || 0}`];
+        if (w.focusCategory) parts.push(w.focusCategory);
+        return `
+          <button type="button" class="act-list-item" data-health-plan-date="${esc(p.scheduledDate)}" data-health-plan-id="${esc(p.id)}" style="--act-c:${info.color}">
+            <div class="sport-icon-box" style="background:color-mix(in srgb,${info.color} 16%,transparent);color:${info.color}">
+              <span class="material-symbols-rounded">${info.icon}</span>
+            </div>
+            <div class="day-info">
+              <div class="w-title">${esc(w.title || "Training")}</div>
+              <div class="w-meta tnum">${esc(parts.join(" · "))}</div>
+            </div>
+            <span class="badge" style="background:color-mix(in srgb,${isDone ? "var(--emerald)" : info.color} 16%,transparent);color:${isDone ? "var(--emerald)" : info.color}">${isDone ? "Absolviert" : "Geplant"}</span>
+          </button>
+        `;
+      }).join("")}
+    </div>
+  ` : "";
+
   el.innerHTML = `
     <div class="stack-lg">
       ${renderDateNavigator(day, hist, idx)}
@@ -308,6 +371,9 @@ export function renderHealthTab(el, state, actions) {
           </div>
         </div>
       </div>
+
+      <!-- Today's Training / Planned Workouts -->
+      ${todayTrainingHtml}
 
       <!-- Sleep Card -->
       <div class="card">
@@ -433,6 +499,12 @@ export function renderHealthTab(el, state, actions) {
 
   wireDateNavigator(el, hist, idx, actions.onSelectHealthDate);
   el.querySelector("#askCoachFromBriefing")?.addEventListener("click", () => actions.onOpenCoachChat("Wie schätzt du meine heutige Tagesform und das ideale Training ein?"));
+  el.querySelectorAll("[data-health-act]").forEach((btn) => {
+    btn.addEventListener("click", () => actions.onOpenActivity(Number(btn.dataset.healthAct)));
+  });
+  el.querySelectorAll("[data-health-plan-date]").forEach((btn) => {
+    btn.addEventListener("click", () => actions.onOpenPlannedWorkout(btn.dataset.healthPlanDate, btn.dataset.healthPlanId));
+  });
   bindChartTooltips(el);
 }
 
@@ -604,6 +676,183 @@ export function renderPerformanceTab(el, state, actions) {
 }
 
 // ============================================================
+// ROUTE MAP HELPERS (Leaflet, AMBRP-style with Pace/GAP/HF/Kadenz)
+// ============================================================
+const WMO_DE = {
+  0: "Klar", 1: "Meist klar", 2: "Leicht bewölkt", 3: "Bedeckt",
+  45: "Nebel", 48: "Nebel", 51: "Nieselregen", 53: "Nieselregen", 55: "Nieselregen",
+  61: "Leichter Regen", 63: "Regen", 65: "Starker Regen",
+  71: "Leichter Schnee", 73: "Schnee", 75: "Starker Schnee",
+  80: "Regenschauer", 81: "Regenschauer", 82: "Regenschauer",
+  85: "Schneeschauer", 86: "Schneeschauer", 95: "Gewitter",
+};
+
+function fmtOpenMeteoSummary(a) {
+  if (a.weatherTempC == null) return null;
+  const parts = [];
+  let t = `${fmtDec(a.weatherTempC, 1)} °C`;
+  if (a.weatherApparentTempC != null && Math.abs(a.weatherApparentTempC - a.weatherTempC) >= 1.0) {
+    t += ` (gefühlt ${fmtDec(a.weatherApparentTempC, 1)} °C)`;
+  }
+  parts.push(t);
+  if ((a.weatherWindKmh || 0) >= 1) parts.push(`Wind ${Math.round(a.weatherWindKmh)} km/h`);
+  if ((a.weatherPrecipitationMm || 0) >= 0.2) parts.push(`Niederschlag ${fmtDec(a.weatherPrecipitationMm, 1)} mm`);
+  if (WMO_DE[a.weatherCode]) parts.push(WMO_DE[a.weatherCode]);
+  return parts.join(" · ");
+}
+
+function haversineM(a, b) {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+
+function computeGapSeries(pts) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + haversineM(pts[i - 1], pts[i]));
+  return pts.map((p, i) => {
+    const raw = Number(p.paceSecKm) || 0;
+    if (raw <= 0) return 0;
+    let lo = i, hi = i;
+    while (lo > 0 && cum[i] - cum[lo] < 35) lo--;
+    while (hi < pts.length - 1 && cum[hi] - cum[i] < 35) hi++;
+    const dDist = Math.max(1, cum[hi] - cum[lo]);
+    const dElev = (Number(pts[hi].elevation) || 0) - (Number(pts[lo].elevation) || 0);
+    const grade = dDist >= 15 && (pts[lo].elevation || pts[hi].elevation) ? Math.max(-0.15, Math.min(0.25, dElev / dDist)) : 0;
+    const factor = Math.max(0.84, Math.min(1.85, 1 + Math.max(grade, -0.05) * 3.3));
+    return Math.max(160, Math.min(900, raw / factor));
+  });
+}
+
+function pctile(sorted, p) {
+  if (!sorted.length) return 0;
+  return sorted[Math.max(0, Math.min(sorted.length - 1, Math.round((sorted.length - 1) * p)))];
+}
+
+function lerpHex(c1, c2, t) {
+  const f = Math.max(0, Math.min(1, t));
+  const p = (h, s) => parseInt(h.slice(s, s + 2), 16);
+  const r = Math.round(p(c1, 1) + (p(c2, 1) - p(c1, 1)) * f);
+  const g = Math.round(p(c1, 3) + (p(c2, 3) - p(c1, 3)) * f);
+  const b = Math.round(p(c1, 5) + (p(c2, 5) - p(c1, 5)) * f);
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+
+function rampFastSlow(norm) {
+  const f = Math.max(0, Math.min(1, norm));
+  if (f < 0.33) return lerpHex("#00B0FF", "#00E676", f / 0.33);
+  if (f < 0.67) return lerpHex("#00E676", "#FFB300", (f - 0.33) / 0.34);
+  return lerpHex("#FFB300", "#EF5350", (f - 0.67) / 0.33);
+}
+
+function hrZoneColorHex(hr, floors) {
+  if (!hr || hr <= 40) return "#78909C";
+  const f = floors && floors.length >= 5 ? floors : [111, 133, 151, 159, 163];
+  if (hr < f[1]) return "#90A4AE";
+  if (hr < f[2]) return "#29B6F6";
+  if (hr < f[3]) return "#66BB6A";
+  if (hr < f[4]) return "#FFA726";
+  return "#EF5350";
+}
+
+function computeLeafletColors(pts, metric, isCycling, floors) {
+  const n = Math.max(0, pts.length - 1);
+  if (metric === "HR") {
+    const valid = pts.map((p) => Number(p.heartRate) || 0).filter((v) => v > 40).sort((a, b) => a - b);
+    return {
+      colors: Array.from({ length: n }, (_, i) => hrZoneColorHex(((pts[i].heartRate || 0) + (pts[i + 1].heartRate || 0)) / 2, floors)),
+      minLbl: valid.length ? `Z1 ${Math.round(valid[0])} bpm` : "Z1",
+      midLbl: "Z3",
+      maxLbl: valid.length ? `Z5 ${Math.round(valid[valid.length - 1])} bpm` : "Z5",
+      grad: "linear-gradient(90deg, #90A4AE, #29B6F6, #66BB6A, #FFA726, #EF5350)",
+    };
+  }
+  if (metric === "CADENCE") {
+    const unit = isCycling ? "rpm" : "spm";
+    const valid = pts.map((p) => Number(p.cadenceSpm) || 0).filter((v) => v > 40).sort((a, b) => a - b);
+    if (valid.length < 2) return { colors: Array(n).fill("#78909C"), minLbl: "–", midLbl: "–", maxLbl: "–", grad: "#78909C" };
+    const lo = pctile(valid, 0.08), hi = Math.max(lo + 5, pctile(valid, 0.92));
+    return {
+      colors: Array.from({ length: n }, (_, i) => {
+        const c = ((pts[i].cadenceSpm || 0) + (pts[i + 1].cadenceSpm || 0)) / 2;
+        return c <= 40 ? "#78909C" : rampFastSlow(1 - Math.max(0, Math.min(1, (c - lo) / (hi - lo))));
+      }),
+      minLbl: `${Math.round(lo)} ${unit}`,
+      midLbl: `${Math.round((lo + hi) / 2)} ${unit}`,
+      maxLbl: `${Math.round(hi)} ${unit}`,
+      grad: "linear-gradient(90deg, #EF5350, #FFB300, #00E676, #00B0FF)",
+    };
+  }
+  const series = metric === "GAP" ? computeGapSeries(pts) : pts.map((p) => Number(p.paceSecKm) || 0);
+  const valid = series.filter((v) => v >= 150 && v <= 900).sort((a, b) => a - b);
+  if (valid.length < 2) {
+    return { colors: Array(n).fill("#00B0FF"), minLbl: "–", midLbl: "–", maxLbl: "–", grad: "#00B0FF" };
+  }
+  const fast = pctile(valid, 0.08), slow = Math.max(fast + 15, pctile(valid, 0.92));
+  const fmt = isCycling ? (s) => `${fmtDec(3600 / s, 1)} km/h` : fmtPace;
+  return {
+    colors: Array.from({ length: n }, (_, i) => {
+      const p = series[i] > 0 && series[i + 1] > 0 ? (series[i] + series[i + 1]) / 2 : (series[i] || series[i + 1]);
+      return p <= 0 ? "#78909C" : rampFastSlow((p - fast) / (slow - fast));
+    }),
+    minLbl: fmt(fast),
+    midLbl: fmt((fast + slow) / 2),
+    maxLbl: fmt(slow),
+    grad: "linear-gradient(90deg, #00B0FF, #00E676, #FFB300, #EF5350)",
+    gapSeries: metric === "GAP" ? series : null,
+  };
+}
+
+function mountLeafletRouteMap(container, pts, metric, isCycling, floors) {
+  if (window.__gpActMap) {
+    try { window.__gpActMap.remove(); } catch {}
+    window.__gpActMap = null;
+  }
+  if (!container || !window.L || pts.length < 2) return;
+  const L = window.L;
+  const map = L.map(container, { zoomControl: true });
+  window.__gpActMap = map;
+
+  const osmDe = L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
+  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
+  const at = L.tileLayer("https://mapsneu.wien.gv.at/basemap/geolandbasemap/normal/google3857/{z}/{y}/{x}.png", { maxZoom: 19, attribution: "© basemap.at" });
+  const esri = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
+  osmDe.addTo(map);
+  L.control.layers({ "OpenStreetMap (DE)": osmDe, "OpenStreetMap": osm, "basemap.at (AT)": at, "Esri Straße": esri }, null, { collapsed: true }).addTo(map);
+
+  const info = computeLeafletColors(pts, metric, isCycling, floors);
+  const latLngs = pts.map((p) => [p.lat, p.lon]);
+  L.polyline(latLngs, { color: "rgba(15,23,42,0.55)", weight: 8, lineCap: "round", lineJoin: "round" }).addTo(map);
+
+  const gapSeries = computeGapSeries(pts);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const seg = L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
+      color: info.colors[i] || "#00B0FF",
+      weight: 5,
+      lineCap: "round",
+      lineJoin: "round",
+    }).addTo(map);
+    const tipParts = [];
+    if (a.paceSecKm > 0) tipParts.push(isCycling ? `${fmtDec(3600 / a.paceSecKm, 1)} km/h` : `Pace ${fmtPace(a.paceSecKm)}`);
+    if (!isCycling && gapSeries[i] > 0) tipParts.push(`GAP ${fmtPace(gapSeries[i])}`);
+    if (a.heartRate > 40) tipParts.push(`${Math.round(a.heartRate)} bpm`);
+    if (a.cadenceSpm > 40) tipParts.push(`${Math.round(a.cadenceSpm)} ${isCycling ? "rpm" : "spm"}`);
+    if (a.elevation) tipParts.push(`${Math.round(a.elevation)} m`);
+    if (tipParts.length) seg.bindTooltip(tipParts.join(" · "), { sticky: true });
+  }
+
+  L.circleMarker(latLngs[0], { radius: 7, color: "#fff", weight: 2.5, fillColor: "#00C853", fillOpacity: 1 }).addTo(map).bindTooltip("Start");
+  L.circleMarker(latLngs[latLngs.length - 1], { radius: 7, color: "#fff", weight: 2.5, fillColor: "#EF5350", fillOpacity: 1 }).addTo(map).bindTooltip("Ziel");
+  map.fitBounds(L.latLngBounds(latLngs), { padding: [26, 26] });
+  setTimeout(() => map.invalidateSize(), 60);
+}
+
+// ============================================================
 // TAB 3: AKTIVITÄTEN (Master-Detail)
 // ============================================================
 export function renderActivitiesTab(el, state, actions) {
@@ -634,6 +883,22 @@ export function renderActivitiesTab(el, state, actions) {
     const hrMins = selected.hrZoneMinutes || [];
     const hrTot = Math.max(1, hrMins.reduce((a, b) => a + (Number(b) || 0), 0));
 
+    const validGps = (selected.gpsTrack || []).filter((p) => p.lat && p.lon && (p.lat !== 0 || p.lon !== 0));
+    const hasMap = validGps.length >= 2;
+    const hasHrGps = validGps.some((p) => (p.heartRate || 0) > 40);
+    const hasCadGps = validGps.some((p) => (p.cadenceSpm || 0) > 40);
+    const hasElevGps = validGps.some((p) => p.elevation && p.elevation !== 0);
+    const mapMetrics = [
+      ["PACE", "Pace"],
+      ...(hasElevGps ? [["GAP", "GAP"]] : []),
+      ...(hasHrGps ? [["HR", "HF"]] : []),
+      ...(hasCadGps ? [["CADENCE", "Kadenz"]] : []),
+    ];
+    const activeMapMetric = mapMetrics.some(([k]) => k === state.routeColorMetric) ? state.routeColorMetric : "PACE";
+    const latestHealth = state.data.healthSnapshot || {};
+    const legendInfo = hasMap ? computeLeafletColors(validGps, activeMapMetric, isCycling, latestHealth.hrZoneFloors) : null;
+    const weatherStr = fmtOpenMeteoSummary(selected);
+
     const extraMetrics = [
       selected.avgCadence > 0 ? { lbl: "Schrittfrequenz / Kadenz", val: `${selected.avgCadence} ${isCycling ? "rpm" : "spm"}` } : null,
       selected.avgPowerWatts > 0 ? { lbl: "Ø Leistung", val: `${selected.avgPowerWatts} W${selected.normPowerWatts > 0 ? ` (NP ${selected.normPowerWatts} W)` : ""}` } : null,
@@ -643,7 +908,7 @@ export function renderActivitiesTab(el, state, actions) {
       selected.avgVerticalOscillationCm > 0 ? { lbl: "Vertikale Bewegung", val: `${fmtDec(selected.avgVerticalOscillationCm, 1)} cm` } : null,
       selected.avgRespirationRate > 0 ? { lbl: "Atmung Ø", val: `${fmtDec(selected.avgRespirationRate, 1)} /min` } : null,
       selected.bodyBatteryImpact !== 0 ? { lbl: "Body Battery", val: `${selected.bodyBatteryImpact > 0 ? "+" : ""}${selected.bodyBatteryImpact}` } : null,
-      selected.maxTempC > 0 || selected.minTempC > 0 ? { lbl: "Temperatur", val: `${selected.minTempC}–${selected.maxTempC} °C` } : null,
+      weatherStr ? { lbl: "Wetter (Open-Meteo)", val: weatherStr } : null,
       selected.vo2MaxValue > 0 ? { lbl: "VO₂max (Einheit)", val: fmtDec(selected.vo2MaxValue, 1) } : null,
     ].filter(Boolean);
 
@@ -657,7 +922,23 @@ export function renderActivitiesTab(el, state, actions) {
           ${selected.trainingEffectLabel ? `<span class="badge badge-muted">${esc(selected.trainingEffectLabel)}</span>` : ""}
         </div>
         <h2 class="details-title" style="margin-top:2px;">${esc(selected.name)}</h2>
-        <div class="card-sub">${esc(selected.deviceName || "Garmin-Uhr")}</div>
+
+        ${hasMap ? `
+          <div class="route-map-card">
+            <div class="map-controls-row">
+              ${mapMetrics.map(([k, lbl]) => `
+                <button type="button" class="chip-pill ${activeMapMetric === k ? "active" : ""}" data-map-metric="${k}">${lbl}</button>
+              `).join("")}
+            </div>
+            <div id="activityLeafletMap" class="route-map-box"></div>
+            <div class="map-legend-bar" style="background:${legendInfo.grad}"></div>
+            <div class="map-legend-labels tnum">
+              <span>${esc(legendInfo.minLbl)}</span>
+              <span>${esc(legendInfo.midLbl)}</span>
+              <span>${esc(legendInfo.maxLbl)}</span>
+            </div>
+          </div>
+        ` : ""}
 
         <div class="kpi-grid-4 tnum" style="margin-top:6px;">
           ${!isStrength && km >= 0.1 ? `<div class="kpi-box"><div class="kpi-label">Distanz</div><div class="kpi-val">${fmtDec(km, 2)} km</div></div>` : ""}
@@ -772,6 +1053,187 @@ export function renderActivitiesTab(el, state, actions) {
   el.querySelectorAll("[data-select-act]").forEach((btn) => {
     btn.addEventListener("click", () => actions.onSelectActivity(Number(btn.dataset.selectAct)));
   });
+
+  if (selected) {
+    const validGps = (selected.gpsTrack || []).filter((p) => p.lat && p.lon && (p.lat !== 0 || p.lon !== 0));
+    if (validGps.length >= 2) {
+      const info = sportInfo(selected.sportType);
+      const mapEl = el.querySelector("#activityLeafletMap");
+      const activeMetric = state.routeColorMetric || "PACE";
+      const floors = (state.data.healthSnapshot || {}).hrZoneFloors;
+      mountLeafletRouteMap(mapEl, validGps, activeMetric, info.key === "CYCLING", floors);
+      el.querySelectorAll("[data-map-metric]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.routeColorMetric = btn.dataset.mapMetric;
+          renderActivitiesTab(el, state, actions);
+        });
+      });
+    } else if (window.__gpActMap) {
+      try { window.__gpActMap.remove(); } catch {}
+      window.__gpActMap = null;
+    }
+  }
+}
+
+// ============================================================
+// RUNNING DYNAMICS LONGITUDINAL EVALUATION HELPERS
+// ============================================================
+function rdAvg(vals) {
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+}
+
+function rdDelta(vals) {
+  if (vals.length < 4) return null;
+  const recentN = Math.min(5, Math.floor(vals.length / 2));
+  const recent = vals.slice(-recentN);
+  const earlier = vals.slice(0, -recentN);
+  if (!earlier.length) return null;
+  return rdAvg(recent) - rdAvg(earlier);
+}
+
+function rdCadenceRating(v) {
+  if (v >= 183) return ["Elite", "var(--violet)"];
+  if (v >= 174) return ["Gut", "var(--emerald)"];
+  if (v >= 164) return ["Mittel", "var(--orange)"];
+  return ["Niedrig", "var(--crimson)"];
+}
+
+function rdGctRating(v) {
+  if (v < 208) return ["Elite", "var(--violet)"];
+  if (v < 240) return ["Gut", "var(--cyan)"];
+  if (v < 272) return ["Mittel", "var(--emerald)"];
+  if (v < 305) return ["Hoch", "var(--orange)"];
+  return ["Lang", "var(--crimson)"];
+}
+
+function rdBalanceRating(v) {
+  const d = Math.abs(v - 50);
+  if (d <= 0.7) return ["Symmetrisch", "var(--emerald)"];
+  if (d <= 1.5) return [v > 50 ? "Leicht L" : "Leicht R", "var(--amber)"];
+  return ["Asymmetrisch", "var(--crimson)"];
+}
+
+function rdVrRating(v) {
+  if (v < 6.1) return ["Exzellent", "var(--violet)"];
+  if (v < 7.4) return ["Gut", "var(--cyan)"];
+  if (v < 8.6) return ["Mittel", "var(--emerald)"];
+  if (v < 10.1) return ["Hoch", "var(--orange)"];
+  return ["Niedr. Eff.", "var(--crimson)"];
+}
+
+function rdVoRating(v) {
+  if (v < 6.7) return ["Elite", "var(--violet)"];
+  if (v < 8.3) return ["Gut", "var(--cyan)"];
+  if (v < 10.0) return ["Mittel", "var(--emerald)"];
+  if (v < 11.5) return ["Hoch", "var(--orange)"];
+  return ["Stark", "var(--crimson)"];
+}
+
+function computeRunningDynamicsWeb(acts, rangeDays) {
+  const allRuns = (acts || [])
+    .filter((a) => String(a.sportType || "").toUpperCase().includes("RUN") && (a.avgCadence > 0 || a.avgGroundContactTimeMs > 0 || a.avgVerticalRatioPct > 0))
+    .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+  if (allRuns.length < 2) return null;
+
+  let usedFallbackAll = false;
+  let runs = allRuns;
+  if (rangeDays > 0) {
+    const latestIso = allRuns[allRuns.length - 1].date;
+    const latestMs = Date.parse(latestIso);
+    if (Number.isFinite(latestMs)) {
+      const cutoffMs = latestMs - rangeDays * 86400000;
+      const inRange = allRuns.filter((r) => Date.parse(r.date) >= cutoffMs);
+      if (inRange.length >= 2) runs = inRange;
+      else usedFallbackAll = true;
+    }
+  }
+
+  const pickPos = (fn) => runs.map(fn).map(Number).filter((v) => Number.isFinite(v) && v > 0);
+  const cadVals = pickPos((r) => r.avgCadence);
+  const gctVals = pickPos((r) => r.avgGroundContactTimeMs);
+  const balVals = pickPos((r) => r.avgGroundContactBalanceLeft);
+  const vrVals = pickPos((r) => r.avgVerticalRatioPct);
+  const voVals = pickPos((r) => r.avgVerticalOscillationCm);
+  const strideVals = pickPos((r) => (r.avgStrideLengthCm || 0) / 100);
+
+  const avgCad = rdAvg(cadVals), dCad = rdDelta(cadVals);
+  const avgGct = rdAvg(gctVals), dGct = rdDelta(gctVals);
+  const avgBal = rdAvg(balVals), dBal = rdDelta(balVals);
+  const avgVr = rdAvg(vrVals), dVr = rdDelta(vrVals);
+  const avgVo = rdAvg(voVals), dVo = rdDelta(voVals);
+  const avgStride = rdAvg(strideVals), dStride = rdDelta(strideVals);
+
+  const tiles = [];
+  if (avgCad != null) {
+    const [lbl, col] = rdCadenceRating(avgCad);
+    const dt = dCad == null ? null : Math.abs(dCad) < 1 ? "stabil" : `${dCad > 0 ? "+" : "−"}${Math.round(Math.abs(dCad))} spm`;
+    const dc = dCad == null || Math.abs(dCad) < 1 ? "var(--text-muted)" : dCad > 0 ? "var(--emerald)" : "var(--amber)";
+    tiles.push({ label: "Ø Kadenz", val: `${Math.round(avgCad)} spm`, rating: lbl, rColor: col, delta: dt, dColor: dc });
+  }
+  if (avgGct != null) {
+    const [lbl, col] = rdGctRating(avgGct);
+    const dt = dGct == null ? null : Math.abs(dGct) < 2 ? "stabil" : `${dGct > 0 ? "+" : "−"}${Math.round(Math.abs(dGct))} ms`;
+    const dc = dGct == null || Math.abs(dGct) < 2 ? "var(--text-muted)" : dGct < 0 ? "var(--emerald)" : "var(--amber)";
+    tiles.push({ label: "Ø BKZ", val: `${Math.round(avgGct)} ms`, rating: lbl, rColor: col, delta: dt, dColor: dc });
+  }
+  if (avgBal != null) {
+    const [lbl, col] = rdBalanceRating(avgBal);
+    let dt = null, dc = "var(--text-muted)";
+    if (dBal != null && balVals.length >= 4) {
+      const n = Math.min(5, Math.floor(balVals.length / 2));
+      const imp = Math.abs(rdAvg(balVals.slice(0, -n)) - 50) - Math.abs(rdAvg(balVals.slice(-n)) - 50);
+      if (Math.abs(imp) < 0.2) dt = `Δ ${fmtDec(Math.abs(avgBal - 50), 1)}%`;
+      else if (imp > 0) { dt = "symmetrischer"; dc = "var(--emerald)"; }
+      else { dt = "unrunder"; dc = "var(--amber)"; }
+    }
+    tiles.push({ label: "Ø Balance", val: `${fmtDec(avgBal, 1)}% L`, rating: lbl, rColor: col, delta: dt, dColor: dc });
+  }
+  if (avgVr != null) {
+    const [lbl, col] = rdVrRating(avgVr);
+    const dt = dVr == null ? null : Math.abs(dVr) < 0.15 ? "stabil" : `${dVr > 0 ? "+" : "−"}${fmtDec(Math.abs(dVr), 1)}%`;
+    const dc = dVr == null || Math.abs(dVr) < 0.15 ? "var(--text-muted)" : dVr < 0 ? "var(--emerald)" : "var(--amber)";
+    tiles.push({ label: "Vert. Verhältnis", val: `${fmtDec(avgVr, 1)}%`, rating: lbl, rColor: col, delta: dt, dColor: dc });
+  }
+  if (avgVo != null) {
+    const [lbl, col] = rdVoRating(avgVo);
+    const dt = dVo == null ? null : Math.abs(dVo) < 0.15 ? "stabil" : `${dVo > 0 ? "+" : "−"}${fmtDec(Math.abs(dVo), 1)} cm`;
+    const dc = dVo == null || Math.abs(dVo) < 0.15 ? "var(--text-muted)" : dVo < 0 ? "var(--emerald)" : "var(--amber)";
+    tiles.push({ label: "Vert. Bewegung", val: `${fmtDec(avgVo, 1)} cm`, rating: lbl, rColor: col, delta: dt, dColor: dc });
+  }
+  if (avgStride != null) {
+    const dt = dStride == null ? null : Math.abs(dStride) < 0.02 ? "stabil" : `${dStride > 0 ? "+" : "−"}${fmtDec(Math.abs(dStride), 2)} m`;
+    const dc = dStride == null || Math.abs(dStride) < 0.02 ? "var(--text-muted)" : dStride > 0 ? "var(--cyan)" : "var(--text-secondary)";
+    tiles.push({ label: "Schrittlänge", val: `${fmtDec(avgStride, 2)} m`, rating: "Ø Distanz", rColor: "var(--cyan)", delta: dt, dColor: dc });
+  }
+
+  let strength = null;
+  if (avgBal != null && Math.abs(avgBal - 50) <= 0.7) strength = `Deine Links/Rechts-Symmetrie ist mit ${fmtDec(avgBal, 1)}% L sehr sauber ausbalanciert`;
+  else if (avgVr != null && avgVr < 7.4) strength = `Dein vertikales Verhältnis (${fmtDec(avgVr, 1)}%) zeigt eine starke Laufökonomie`;
+  else if (avgCad != null && avgCad >= 174) strength = `Deine Schrittfrequenz (${Math.round(avgCad)} spm) liegt bereits im effizienten Bereich`;
+  else if (avgGct != null && avgGct < 272) strength = `Deine Bodenkontaktzeit (${Math.round(avgGct)} ms) ist auf gutem Niveau`;
+
+  let lever = "alle zentralen Laufdynamik-Werte bewegen sich in einem soliden Bereich";
+  if (avgCad != null && avgCad < 164) lever = `größter Hebel ist die Kadenz (${Math.round(avgCad)} spm) – leicht kürzere, schnellere Schritte reduzieren meist auch BKZ und vertikale Belastung`;
+  else if (avgGct != null && avgGct >= 305) lever = `größter Hebel ist die Bodenkontaktzeit (${Math.round(avgGct)} ms) – mehr Fußgelenks-Steifigkeit und eine etwas höhere Kadenz sparen Energie`;
+  else if (avgVr != null && avgVr >= 9.0) lever = `das vertikale Verhältnis (${fmtDec(avgVr, 1)}%) hat noch Potenzial – weniger Auf- und Abbewegung bringt mehr Vortrieb`;
+  else if (avgBal != null && Math.abs(avgBal - 50) > 1.5) lever = `die Balance (${fmtDec(avgBal, 1)}% L) zeigt eine leichte Einseitigkeit – einbeinige Stabilität kann helfen`;
+
+  const trends = [];
+  if (dCad != null && Math.abs(dCad) >= 2) trends.push(`Kadenz ${dCad > 0 ? "+" : "−"}${Math.round(Math.abs(dCad))} spm`);
+  if (dGct != null && Math.abs(dGct) >= 5) trends.push(`BKZ ${dGct > 0 ? "+" : "−"}${Math.round(Math.abs(dGct))} ms`);
+  if (dVr != null && Math.abs(dVr) >= 0.3) trends.push(`Vert. Verhältnis ${dVr > 0 ? "+" : "−"}${fmtDec(Math.abs(dVr), 1)}%`);
+
+  let insight = strength ? `${strength}; ${lever}.` : `${lever[0].toUpperCase()}${lever.slice(1)}.`;
+  if (trends.length) insight += ` Zuletzt vs. davor: ${trends.join(" · ")}.`;
+
+  return {
+    runs,
+    usedFallbackAll,
+    firstLbl: fmtShortDay(runs[0].date),
+    lastLbl: fmtShortDay(runs[runs.length - 1].date),
+    tiles,
+    insight,
+  };
 }
 
 // ============================================================
@@ -785,6 +1247,7 @@ export function renderHistoryTab(el, state, actions) {
   }
 
   const rangeDays = state.historyRangeDays || 30;
+  const rdRangeDays = state.rdRangeDays != null ? state.rdRangeDays : 90;
   const slice = [...allHist].slice(0, rangeDays).reverse(); // chronological
   const latest = allHist[0];
 
@@ -792,6 +1255,7 @@ export function renderHistoryTab(el, state, actions) {
 
   // Weekly volume from recentActivities (last 8 weeks)
   const acts = state.data.recentActivities || [];
+  const rd = computeRunningDynamicsWeb(acts, rdRangeDays);
   const weekBuckets = new Map();
   const now = new Date();
   for (let w = 7; w >= 0; w--) {
@@ -854,13 +1318,14 @@ export function renderHistoryTab(el, state, actions) {
           <h3 class="chart-title">Akutlast vs. Chronische Last</h3>
           ${renderTrendChart({
             id: "t-load",
-            points: mkPts((d) => d.acuteLoad > 0 ? d.acuteLoad : null),
+            points: mkPts((d) => (d.acuteLoad != null && Number.isFinite(Number(d.acuteLoad)) && Number(d.acuteLoad) >= 0) ? Number(d.acuteLoad) : null),
             primaryLabel: "Akut (7T)",
-            secondaryPoints: mkPts((d) => d.chronicLoad > 0 ? d.chronicLoad : null),
+            secondaryPoints: mkPts((d) => (d.chronicLoad != null && Number.isFinite(Number(d.chronicLoad)) && Number(d.chronicLoad) > 0) ? Number(d.chronicLoad) : null),
             secondaryLabel: "Chronisch (28T)",
             color: "var(--cyan)",
             secondaryColor: "var(--amber)",
             unit: "Load",
+            forceMin: 0,
           })}
         </div>
         <div class="card">
@@ -882,11 +1347,127 @@ export function renderHistoryTab(el, state, actions) {
           })}
         </div>
       </div>
+
+      ${rd ? `
+        <div class="card history-toolbar">
+          <div>
+            <h2 class="card-title">Laufdynamik-Auswertung &amp; Verlauf</h2>
+            <div class="card-sub">${rd.runs.length} Läufe · ${esc(rd.firstLbl)} – ${esc(rd.lastLbl)}${rd.usedFallbackAll ? " (alle verfügbaren)" : ""}</div>
+          </div>
+          <div class="range-switch">
+            ${[[30, "30T"], [90, "90T"], [0, "Alle"]].map(([r, lbl]) => `<button type="button" class="range-btn ${rdRangeDays === r ? "active" : ""}" data-rd-range="${r}">${lbl}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="card stack-sm">
+          <div class="kpi-grid-3 tnum">
+            ${rd.tiles.map((t) => `
+              <div class="kpi-box">
+                <div class="kpi-label">${esc(t.label)}</div>
+                <div class="kpi-val" style="font-size:16px;">${esc(t.val)}</div>
+                <div class="kpi-sub" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:2px;">
+                  <strong style="color:${t.rColor}">${esc(t.rating)}</strong>
+                  ${t.delta ? `<span style="color:${t.dColor}">${esc(t.delta)}</span>` : ""}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+          <div class="briefing-tip">${esc(rd.insight)}</div>
+        </div>
+
+        <div class="grid-2">
+          ${rd.runs.filter((r) => r.avgCadence > 0).length >= 2 ? `
+            <div class="card">
+              <h3 class="chart-title">Kadenz-Verlauf (spm)</h3>
+              ${renderTrendChart({
+                id: "t-rd-cad",
+                points: rd.runs.filter((r) => r.avgCadence > 0).map((r) => ({ label: fmtShortDay(r.date), v: Number(r.avgCadence) })),
+                color: "var(--violet)",
+                unit: "spm",
+                corridor: { low: 174, high: 183 },
+              })}
+            </div>
+          ` : ""}
+          ${rd.runs.filter((r) => r.avgGroundContactTimeMs > 0).length >= 2 ? `
+            <div class="card">
+              <h3 class="chart-title">Bodenkontaktzeit (BKZ, ms)</h3>
+              ${renderTrendChart({
+                id: "t-rd-gct",
+                points: rd.runs.filter((r) => r.avgGroundContactTimeMs > 0).map((r) => ({ label: fmtShortDay(r.date), v: Number(r.avgGroundContactTimeMs) })),
+                color: "var(--orange)",
+                unit: "ms",
+                corridor: { low: 208, high: 272 },
+              })}
+            </div>
+          ` : ""}
+          ${rd.runs.filter((r) => r.avgGroundContactBalanceLeft > 0).length >= 2 ? `
+            <div class="card">
+              <h3 class="chart-title">BKZ-Balance (% Links)</h3>
+              ${renderTrendChart({
+                id: "t-rd-bal",
+                points: rd.runs.filter((r) => r.avgGroundContactBalanceLeft > 0).map((r) => ({ label: fmtShortDay(r.date), v: Number(r.avgGroundContactBalanceLeft) })),
+                primaryLabel: "Balance",
+                secondaryPoints: rd.runs.filter((r) => r.avgGroundContactBalanceLeft > 0).map((r) => ({ label: fmtShortDay(r.date), v: 50.0 })),
+                secondaryLabel: "Ideal 50%",
+                color: "var(--emerald)",
+                secondaryColor: "var(--text-muted)",
+                unit: "% L",
+                decimals: 1,
+                corridor: { low: 49.3, high: 50.7 },
+              })}
+            </div>
+          ` : ""}
+          ${rd.runs.filter((r) => r.avgVerticalRatioPct > 0).length >= 2 ? `
+            <div class="card">
+              <h3 class="chart-title">Vertikales Verhältnis (%)</h3>
+              ${renderTrendChart({
+                id: "t-rd-vr",
+                points: rd.runs.filter((r) => r.avgVerticalRatioPct > 0).map((r) => ({ label: fmtShortDay(r.date), v: Number(r.avgVerticalRatioPct) })),
+                color: "var(--emerald)",
+                unit: "%",
+                decimals: 1,
+                corridor: { low: 6.1, high: 8.6 },
+              })}
+            </div>
+          ` : ""}
+          ${rd.runs.filter((r) => r.avgVerticalOscillationCm > 0).length >= 2 ? `
+            <div class="card">
+              <h3 class="chart-title">Vertikale Bewegung (cm)</h3>
+              ${renderTrendChart({
+                id: "t-rd-vo",
+                points: rd.runs.filter((r) => r.avgVerticalOscillationCm > 0).map((r) => ({ label: fmtShortDay(r.date), v: Number(r.avgVerticalOscillationCm) })),
+                color: "var(--indigo)",
+                unit: "cm",
+                decimals: 1,
+                corridor: { low: 6.7, high: 10.0 },
+              })}
+            </div>
+          ` : ""}
+          ${rd.runs.filter((r) => r.avgStrideLengthCm > 0).length >= 2 ? `
+            <div class="card">
+              <h3 class="chart-title">Schrittlänge-Verlauf (m)</h3>
+              ${renderTrendChart({
+                id: "t-rd-stride",
+                points: rd.runs.filter((r) => r.avgStrideLengthCm > 0).map((r) => ({ label: fmtShortDay(r.date), v: Number((r.avgStrideLengthCm / 100).toFixed(2)) })),
+                color: "var(--cyan)",
+                unit: "m",
+                decimals: 2,
+              })}
+            </div>
+          ` : ""}
+        </div>
+      ` : ""}
     </div>
   `;
 
   el.querySelectorAll("[data-range]").forEach((btn) => {
     btn.addEventListener("click", () => actions.onHistoryRange(Number(btn.dataset.range)));
+  });
+  el.querySelectorAll("[data-rd-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.rdRangeDays = Number(btn.dataset.rdRange);
+      renderHistoryTab(el, state, actions);
+    });
   });
   bindChartTooltips(el);
 }

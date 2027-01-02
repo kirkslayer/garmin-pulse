@@ -1072,8 +1072,10 @@ class GarminPersonalApiClient {
                 runCatching {
                     val obj = elem.jsonObject
                     val actId = obj.long("activityId") ?: 0L
-                    val enrichment = if (idx < 3 && actId > 0L) {
-                        fetchActivityDetailsAndTimeSeries(bearerToken, actId)
+                    val typeKey = obj["activityType"]?.jsonObject?.str("typeKey")?.uppercase() ?: ""
+                    val isCycling = typeKey.contains("CYCL") || typeKey.contains("BIK")
+                    val enrichment = if (idx < 10 && actId > 0L) {
+                        fetchActivityDetailsAndTimeSeries(bearerToken, actId, isCycling = isCycling)
                     } else {
                         ActivityDetailsEnrichment()
                     }
@@ -1159,15 +1161,36 @@ class GarminPersonalApiClient {
     }
 
     /**
-     * Fetches /activity-service/activity/{activityId}/details and extracts:
-     * 1. Real GPS polyline with per-point sensor metrics (Pace, HR, Elevation, BRPM, BKZ, BKZ-Balance, Cadence, Power, Stamina)
-     * 2. 28-channel downsampled time-series for interactive charts
-     * 3. 100% real 1-km splits (plus residual lap) calculated from every recorded data point
+     * Downloads the zipped .FIT file from /download-service/files/activity/{activityId}
+     * (the Personal API returns HTTP 404 for /activity-service/activity/{id}/details)
+     * and parses GPS track, real 1-km splits, and time-series sensor metrics.
+     * Falls back to the legacy JSON /details endpoint if FIT download returns nothing.
      */
     suspend fun fetchActivityDetailsAndTimeSeries(
         bearerToken: String,
         activityId: Long,
+        isCycling: Boolean = false,
     ): ActivityDetailsEnrichment = withContext(Dispatchers.IO) {
+        val fitResult = runCatching {
+            val bytes = executeGetBytes(bearerToken, "/download-service/files/activity/$activityId")
+            FitActivityParser.parseFitOrZip(bytes, isCycling = isCycling)
+        }.onFailure { err ->
+            android.util.Log.w("GarminFitFetch", "FIT download failed for $activityId: ${err.message}")
+        }.getOrNull()
+
+        if (fitResult != null && (
+                fitResult.gpsTrack.isNotEmpty() ||
+                    fitResult.splits.isNotEmpty() ||
+                    fitResult.timeSeries.heartRateBpm.isNotEmpty()
+                )
+        ) {
+            android.util.Log.d(
+                "GarminFitFetch",
+                "Parsed FIT for $activityId: gps=${fitResult.gpsTrack.size} splits=${fitResult.splits.size} hr=${fitResult.timeSeries.heartRateBpm.size}"
+            )
+            return@withContext fitResult
+        }
+
         runCatching {
             val detObj = getJsonOrNull(bearerToken, "/activity-service/activity/$activityId/details")?.jsonObject
                 ?: return@runCatching ActivityDetailsEnrichment()
@@ -1199,7 +1222,7 @@ class GarminPersonalApiClient {
             val idxSpeed = indexByKey["directSpeed"]
             val idxPower = indexByKey["directPower"]
             val idxAccPower = indexByKey["sumAccumulatedPower"]
-            val idxCadence = indexByKey["directDoubleCadence"] ?: indexByKey["directRunCadence"]
+            val idxCadence = indexByKey["directDoubleCadence"] ?: indexByKey["directRunCadence"] ?: indexByKey["directBikeCadence"]
             val idxGct = indexByKey["directGroundContactTime"]
             val idxGctBal = indexByKey["directGroundContactBalanceLeft"]
             val idxVertOsc = indexByKey["directVerticalOscillation"]
@@ -1429,9 +1452,9 @@ class GarminPersonalApiClient {
                     lastValidHr = it
                 }
                 if (spd > 0.5f) {
-                    val paceSecKm = (1000f / spd).coerceIn(160f, 650f)
+                    val paceSecKm = (1000f / spd).coerceIn(160f, 900f)
                     paces.add(paceSecKm)
-                    if (isRunning) lastValidPace = paceSecKm
+                    if (spd >= 0.8f) lastValidPace = paceSecKm
                 }
                 arr.valAt(idxPower)?.takeIf { it > 0f }?.let {
                     powers.add(it)
@@ -1611,6 +1634,24 @@ class GarminPersonalApiClient {
             throw IllegalStateException("GET $path fehlgeschlagen (HTTP $code): $body")
         }
         return body
+    }
+
+    private fun executeGetBytes(bearerToken: String, path: String): ByteArray {
+        val url = URL("$BASE_URL$path")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("Authorization", "Bearer ${bearerToken.trim()}")
+            setRequestProperty("User-Agent", "GarminPulse/1.0")
+            setRequestProperty("Accept", "*/*")
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            val errBody = readResponseBody(conn, code)
+            throw IllegalStateException("GET $path fehlgeschlagen (HTTP $code): $errBody")
+        }
+        return conn.inputStream.use { it.readBytes() }
     }
 
     private fun readResponseBody(conn: HttpURLConnection, code: Int): String {
@@ -2414,6 +2455,12 @@ class GarminPersonalApiClient {
             phaseSummaries = phaseSummaries,
             gpsTrack = enrichment.gpsTrack,
             timeSeries = enrichment.timeSeries,
+            startLat = (obj.double("startLatitude") ?: 0.0).takeIf { it != 0.0 }
+                ?: enrichment.gpsTrack.firstOrNull { it.lat != 0.0 && it.lon != 0.0 }?.lat
+                ?: 0.0,
+            startLon = (obj.double("startLongitude") ?: 0.0).takeIf { it != 0.0 }
+                ?: enrichment.gpsTrack.firstOrNull { it.lat != 0.0 && it.lon != 0.0 }?.lon
+                ?: 0.0,
         )
     }
 

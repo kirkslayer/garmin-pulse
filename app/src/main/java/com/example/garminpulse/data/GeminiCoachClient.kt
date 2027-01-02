@@ -233,6 +233,64 @@ object GeminiCoachClient {
         }
     }
 
+    private fun formatActivityForCoachPrompt(
+        act: GarminActivity,
+        referenceDate: LocalDate? = null,
+    ): String {
+        val isCycling = act.sportType.uppercase().contains("CYCL") || act.sportType.uppercase().contains("BIKE")
+        val isStrength = act.sportType.uppercase().contains("STRENGTH")
+        val relLabel = if (referenceDate != null) {
+            val daysAgo = runCatching {
+                ChronoUnit.DAYS.between(LocalDate.parse(act.date), referenceDate)
+            }.getOrDefault(0L)
+            if (daysAgo <= 0L) " (heute)" else " (vor $daysAgo Tagen)"
+        } else ""
+        val parts = mutableListOf<String>()
+        val durMin = (act.durationSeconds / 60).coerceAtLeast(1)
+        parts.add("${durMin} Min.")
+        if (act.distanceMeters >= 100f) {
+            parts.add(String.format(Locale.US, "%.1f km", act.distanceMeters / 1000f))
+        }
+        if (act.elevationGainMeters > 0 || act.elevationLossMeters > 0) {
+            val downStr = if (act.elevationLossMeters > 0) "/−${act.elevationLossMeters} hm" else ""
+            val hmPerKmStr = if (act.distanceMeters >= 1000f && act.elevationGainMeters >= 15) {
+                val perKm = (act.elevationGainMeters / (act.distanceMeters / 1000f)).toInt()
+                " (~$perKm hm/km)"
+            } else ""
+            parts.add("+${act.elevationGainMeters} hm$downStr$hmPerKmStr")
+        }
+        if (!isStrength) {
+            if (isCycling && act.avgSpeedKmh > 0f) {
+                parts.add(String.format(Locale.US, "Ø %.1f km/h", act.avgSpeedKmh))
+            } else if (act.avgPaceSecPerKm > 0) {
+                val rawPace = String.format(Locale.US, "%d:%02d /km", act.avgPaceSecPerKm / 60, act.avgPaceSecPerKm % 60)
+                val gapStr = if (act.elevationGainMeters >= 20 && act.distanceMeters >= 1000f) {
+                    val avgGrade = (act.elevationGainMeters.toFloat() / act.distanceMeters).coerceIn(0f, 0.08f)
+                    val gapSec = (act.avgPaceSecPerKm / (1f + avgGrade * 3.3f)).toInt().coerceIn(180, 720)
+                    String.format(Locale.US, " (GAP %d:%02d /km)", gapSec / 60, gapSec % 60)
+                } else ""
+                parts.add("Pace $rawPace$gapStr")
+            }
+        }
+        if (act.avgHeartRate > 0) {
+            val maxStr = if (act.maxHeartRate > 0) "/Max ${act.maxHeartRate}" else ""
+            parts.add("HF Ø ${act.avgHeartRate}$maxStr bpm")
+        }
+        act.formatOpenMeteoWeatherSummary()?.let { weather ->
+            parts.add("Wetter (Open-Meteo): $weather")
+        }
+        if (act.avgPowerWatts > 0) {
+            val npStr = if (act.normPowerWatts > 0) " (NP ${act.normPowerWatts} W)" else ""
+            parts.add("${act.avgPowerWatts} W$npStr")
+        }
+        if (act.avgCadence > 0) {
+            parts.add("${act.avgCadence} ${if (isCycling) "rpm" else "spm"}")
+        }
+        val teAnaStr = if (act.anaerobicTrainingEffect >= 0.5f) String.format(Locale.US, ", anaerob %.1f", act.anaerobicTrainingEffect) else ""
+        parts.add("Load ${act.trainingLoad}, TE aerob ${String.format(Locale.US, "%.1f", act.aerobicTrainingEffect)}$teAnaStr")
+        return "- ${act.date}$relLabel: ${act.name} [${act.sportType}] – ${parts.joinToString(", ")}"
+    }
+
     private fun buildSystemPrompt(
         today: DailyHealthSummary,
         history: List<DailyHealthSummary>,
@@ -245,11 +303,41 @@ object GeminiCoachClient {
         activePlan: TrainingPlan? = null,
         plannedWorkouts: List<PlannedWorkout> = emptyList(),
     ): String {
-        val lastRuns = activities.filter { it.sportType.contains("RUN") }.take(8).joinToString("\n") { act ->
-            val paceMin = act.avgPaceSecPerKm / 60
-            val paceSec = act.avgPaceSecPerKm % 60
-            val paceStr = String.format("%d:%02d /km", paceMin, paceSec)
-            "- ${act.date}: ${act.name}, ${String.format(Locale.US, "%.1f", act.distanceMeters / 1000f)} km, +${act.elevationGainMeters} hm, Pace: $paceStr, Ø HF: ${act.avgHeartRate} bpm, Last: ${act.trainingLoad}, TE: ${act.aerobicTrainingEffect}"
+        val lastRuns = activities.take(8).joinToString("\n") { act ->
+            formatActivityForCoachPrompt(act)
+        }
+        val runningDynamicsTrendSection = run {
+            val rdRuns = activities
+                .filter { it.sportType.uppercase().contains("RUN") && (it.avgCadence > 0 || it.avgGroundContactTimeMs > 0 || it.avgVerticalRatioPct > 0f) }
+                .sortedBy { it.date }
+            if (rdRuns.size < 3) {
+                ""
+            } else {
+                val recentN = minOf(5, rdRuns.size / 2).coerceAtLeast(1)
+                val recent = rdRuns.takeLast(recentN)
+                val earlier = rdRuns.dropLast(recentN)
+                fun fmtTrend(label: String, unit: String, decimals: Int, pick: (GarminActivity) -> Float): String? {
+                    val rVals = recent.map(pick).filter { it > 0f }
+                    val eVals = earlier.map(pick).filter { it > 0f }
+                    if (rVals.isEmpty()) return null
+                    val rAvg = rVals.average()
+                    val fmtStr = "%.${decimals}f"
+                    val base = "$label: ${String.format(Locale.US, fmtStr, rAvg)} $unit"
+                    return if (eVals.isNotEmpty()) {
+                        "$base (davor Ø ${String.format(Locale.US, fmtStr, eVals.average())} $unit)"
+                    } else base
+                }
+                val parts = listOfNotNull(
+                    fmtTrend("Kadenz", "spm", 0) { it.avgCadence.toFloat() },
+                    fmtTrend("BKZ", "ms", 0) { it.avgGroundContactTimeMs.toFloat() },
+                    fmtTrend("Balance", "% L", 1) { it.avgGroundContactBalanceLeft },
+                    fmtTrend("Vert. Verhältnis", "%", 1) { it.avgVerticalRatioPct },
+                    fmtTrend("Vert. Bewegung", "cm", 1) { it.avgVerticalOscillationCm },
+                    fmtTrend("Schrittlänge", "m", 2) { it.avgStrideLengthCm / 100f },
+                )
+                if (parts.isEmpty()) ""
+                else "\n\nLAUFDYNAMIK-TREND (LETZTE $recentN LÄUFE VS. DAVOR AUS ${rdRuns.size} LÄUFEN):\n- " + parts.joinToString("\n- ")
+            }
         }
         val paceZones = calculateDynamicPaceZones(today, activities, thresholdOverrideSecKm = thresholdOverrideSecKm)
         val adherenceSection = if (strictPaceComparisons.isNotEmpty()) {
@@ -503,8 +591,11 @@ object GeminiCoachClient {
             - Pace Zone 4 (Laktatschwelle / Threshold): $p4
             - Pace Zone 5 (VO2max / Intervalle): $p5
 
-            LETZTE LAUFEINHEITEN:
-            $lastRuns$adherenceSection
+            LETZTE AKTIVITÄTEN (INKL. HÖHENMETER & GAP):
+            $lastRuns$adherenceSection$runningDynamicsTrendSection
+
+            GELÄNDE-, HÖHENMETER- & WETTER-REGEL:
+            - Bewerte Lauf-Pace im hügeligen Gelände (>15 hm/km) oder bei echtem Open-Meteo-Wetter (<3 °C, >22 °C, Wind >25 km/h) IMMER anhand von **GAP (steigungsbereinigter Pace) + Herzfrequenz + Höhenmeter + Open-Meteo-Wetter** – werte eine langsamere Roh-Pace bergauf oder bei Kälte/Hitze/Wind NIEMALS als „Tempo-Defizit“. (Verwende NIEMALS eine etwaige Uhren-Innentemperatur!)
             
             AKTUELL GEPLANTES TRAINING FÜR HEUTE:
             ${activeWorkout?.let { "${it.title} (${it.estimatedDurationMinutes} min, Fokus: ${it.focusCategory})" } ?: "Noch keine Einheit zugewiesen"}
@@ -940,16 +1031,7 @@ object GeminiCoachClient {
             .sortedByDescending { it.date }
             .take(5)
             .joinToString("\n") { act ->
-                val daysAgo = runCatching {
-                    ChronoUnit.DAYS.between(LocalDate.parse(act.date), targetLocalDate)
-                }.getOrDefault(0L)
-                val paceStr = if (act.avgPaceSecPerKm > 0) {
-                    String.format(Locale.US, "%d:%02d /km", act.avgPaceSecPerKm / 60, act.avgPaceSecPerKm % 60)
-                } else {
-                    "-"
-                }
-                val kmStr = String.format(Locale.US, "%.1f km", act.distanceMeters / 1000f)
-                "- ${act.date} (vor $daysAgo Tagen): ${act.name} [${act.sportType}], $kmStr, Pace $paceStr, Ø HF ${act.avgHeartRate} bpm, Load ${act.trainingLoad}, TE ${act.aerobicTrainingEffect}"
+                formatActivityForCoachPrompt(act, targetLocalDate)
             }.ifBlank { "- Keine Aktivitäten in der Historie vorhanden." }
 
         val nowTime = LocalTime.now()
@@ -964,10 +1046,21 @@ object GeminiCoachClient {
             "Heute (${targetDay.date}), Uhrzeit ${nowTime.format(DateTimeFormatter.ofPattern("HH:mm"))} Uhr – $part."
         }
 
-        val plannedWorkout = plannedWorkoutForDay?.workout ?: activeSuggestion
-        val plannedStr = plannedWorkout?.let {
-            "${it.title} (${it.estimatedDurationMinutes} Min., Fokus: ${it.focusCategory}, geschätzter Load: ${it.estimatedTrainingLoad})"
-        } ?: "Kein konkretes Workout geplant."
+        val todayActs = activities.filter { it.date == targetDay.date }
+        val plannedAlreadyDone = plannedWorkoutForDay != null && (
+            plannedWorkoutForDay.isCompleted ||
+                todayActs.any { it.matchesPlannedSport(plannedWorkoutForDay.workout.sportType) }
+        )
+        val plannedStr = when {
+            plannedAlreadyDone -> "Heutiges Training bereits absolviert (${plannedWorkoutForDay.workout.title}) – KEIN weiteres Training für heute geplant."
+            plannedWorkoutForDay == null && todayActs.isNotEmpty() -> "Heutiges Training bereits absolviert (${todayActs.first().name}) – KEIN weiteres Training für heute geplant."
+            else -> {
+                val plannedWorkout = plannedWorkoutForDay?.workout ?: activeSuggestion
+                plannedWorkout?.let {
+                    "${it.title} (${it.estimatedDurationMinutes} Min., Fokus: ${it.focusCategory}, geschätzter Load: ${it.estimatedTrainingLoad})"
+                } ?: "Kein konkretes Workout geplant."
+            }
+        }
 
         val constraintStr = if (userConstraintNote.isNotBlank()) {
             userConstraintNote.trim()
@@ -1031,7 +1124,8 @@ object GeminiCoachClient {
             3. Wiederhole NICHT einfach die Rohwerte, die der Nutzer schon in den Kacheln darüber sieht (Schritte, Body Battery, Puls, Stress). Verknüpfe stattdessen **Ursachen, Abweichungen und Zusammenhänge** (z.B. Vergleich zum 7-Tage-Schnitt, Tage seit dem letzten Lauf, konkreter Belastungsfokus-Engpass, schwächster Readiness-Sub-Faktor oder Schlafarchitektur).
             4. Schreibe IMMER korrekt "HRV" (niemals "HR-Baseline") für die Herzfrequenzvariabilität in ms. Wenn du den HRV-Status nennst, zitiere IMMER den maßgeblichen 7-Tage-Ø (${targetDay.hrvWeeklyAvg} ms, ${targetDay.hrvStatus}) — verwechsle ihn NIEMALS mit dem Einzelwert der letzten Nacht (${targetDay.hrvNightlyAvg} ms).
             5. STILLE BERÜCKSICHTIGUNG VON VORGABEN/VERLETZUNGEN (z. B. Bandscheibenvorfall, Rücken): Beziehe sie stillschweigend in deine Intensitäts- und Belastungsempfehlung ein, aber ERWÄHNE sie NIEMALS im täglichen Briefing (weder in headline, summary noch actionTip) – der Athlet kennt seine Vorgeschichte und möchte nicht jeden Tag daran erinnert werden.
-            6. Schreibe prägnant, menschlich, auf Deutsch, wie ein smarter Coach (ohne übertriebenes Lob):
+            6. GELÄNDE-, HÖHENMETER- & WETTER-REGEL: Bewerte Lauf-Pace bei relevanten Höhenmetern (>15 hm/km) oder vorhandenem **Open-Meteo-Wetter** (<3 °C, >22 °C, Wind >25 km/h) IMMER anhand von **GAP (steigungsbereinigter Pace) + Herzfrequenz + Höhenmeter + Open-Meteo-Außentemperatur**! Bezeichne eine langsamere Roh-Pace bergauf oder bei echtem Wetter-Einfluss NIEMALS pauschal als „Tempolauf-Defizit“.
+            7. Schreibe prägnant, menschlich, auf Deutsch, wie ein smarter Coach (ohne übertriebenes Lob):
                - "headline": maximal 7 Wörter, aussagekräftig und spezifisch (keine Klammern mit Stundenanzahl).
                - "summary": maximal 2–3 kurze, gehaltvolle Sätze mit echtem Erkenntniswert aus den Trends.
                - "actionTip": genau 1 konkrete, umsetzbare Empfehlung für heute (z.B. Trainingsintensität, Dauer, Fokusbereich oder Erholungsmaßnahme).

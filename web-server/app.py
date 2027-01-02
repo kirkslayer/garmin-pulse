@@ -131,6 +131,7 @@ def _build_coach_system_prompt(state: dict[str, Any]) -> str:
         "Du bist ein erfahrener, direkter und motivierender Lauf-, Radsport- und Krafttraining-Coach auf Deutsch (duzt den Athleten).",
         "Antworte präzise, praxisnah und wissenschaftlich fundiert mit konkreten Bezug zu den aktuellen Garmin-Daten des Athleten.",
         "Keine Floskeln wie 'Als KI-Assistent...'. Formatiere übersichtlich mit **Fettdruck** und kurzen Aufzählungen.",
+        "GELÄNDE-, HÖHENMETER- & WETTER-REGEL: Bewerte Lauf-Pace bei relevanten Höhenmetern (>15 hm/km) oder echtem Open-Meteo-Wetter (<3 °C, >22 °C, Wind >25 km/h) IMMER anhand von **GAP (steigungsbereinigter Pace) + Herzfrequenz + Höhenmeter + Open-Meteo-Außentemperatur** – werte eine langsamere Roh-Pace bergauf oder bei Kälte/Hitze/Wind NIEMALS als Tempo-Defizit.",
     ]
     if h:
         lines.append("\n### Aktueller Garmin-Status (" + str(h.get("date") or "heute") + ")")
@@ -157,13 +158,93 @@ def _build_coach_system_prompt(state: dict[str, Any]) -> str:
             f"- 7-Tage-Ø: RHR {round(sum(rhr_vals)/len(rhr_vals),1) if rhr_vals else '-'} bpm, HRV {round(sum(hrv_vals)/len(hrv_vals),1) if hrv_vals else '-'} ms, Schlafscore {round(sum(slp_vals)/len(slp_vals),1) if slp_vals else '-'}"
         )
     if acts:
-        lines.append("\n### Letzte Aktivitäten")
+        lines.append("\n### Letzte Aktivitäten (inkl. Höhenmeter & GAP)")
         for a in acts:
-            km = round((a.get("distanceMeters") or 0) / 1000.0, 1)
-            mins = round((a.get("durationSeconds") or 0) / 60)
-            lines.append(
-                f"- {a.get('date')}: {a.get('name')} ({a.get('sportType')}) – {mins} Min., {km} km, Ø {a.get('avgHeartRate', 0)} bpm, Load {a.get('trainingLoad', 0)}"
-            )
+            sport = str(a.get("sportType") or "").upper()
+            is_cyc = "CYCL" in sport or "BIKE" in sport
+            is_str = "STRENGTH" in sport
+            dist_m = float(a.get("distanceMeters") or 0)
+            km = round(dist_m / 1000.0, 1)
+            mins = max(1, round((a.get("durationSeconds") or 0) / 60))
+            parts = [f"{mins} Min."]
+            if dist_m >= 100:
+                parts.append(f"{km} km")
+            up_hm = int(a.get("elevationGainMeters") or 0)
+            dn_hm = int(a.get("elevationLossMeters") or 0)
+            if up_hm > 0 or dn_hm > 0:
+                hm_s = f"+{up_hm} hm" + (f"/−{dn_hm} hm" if dn_hm > 0 else "")
+                if dist_m >= 1000 and up_hm >= 15:
+                    hm_s += f" (~{int(up_hm / (dist_m / 1000.0))} hm/km)"
+                parts.append(hm_s)
+            if not is_str:
+                if is_cyc and (a.get("avgSpeedKmh") or 0) > 0:
+                    parts.append(f"Ø {round(float(a['avgSpeedKmh']), 1)} km/h")
+                elif (a.get("avgPaceSecPerKm") or 0) > 0:
+                    p_sec = int(a["avgPaceSecPerKm"])
+                    pace_s = f"Pace {p_sec // 60}:{p_sec % 60:02d} /km"
+                    if up_hm >= 20 and dist_m >= 1000:
+                        grade = min(0.08, max(0.0, up_hm / dist_m))
+                        gap_sec = max(180, min(720, int(p_sec / (1.0 + grade * 3.3))))
+                        pace_s += f" (GAP {gap_sec // 60}:{gap_sec % 60:02d} /km)"
+                    parts.append(pace_s)
+            avg_hr = int(a.get("avgHeartRate") or 0)
+            max_hr = int(a.get("maxHeartRate") or 0)
+            if avg_hr > 0:
+                parts.append(f"HF Ø {avg_hr}" + (f"/Max {max_hr}" if max_hr > 0 else "") + " bpm")
+            if a.get("weatherTempC") is not None:
+                wt = float(a["weatherTempC"])
+                wa = a.get("weatherApparentTempC")
+                w_parts = [f"{wt:.1f} °C"]
+                if wa is not None and abs(float(wa) - wt) >= 1.0:
+                    w_parts[0] += f" (gefühlt {float(wa):.1f} °C)"
+                if (a.get("weatherWindKmh") or 0) >= 1:
+                    w_parts.append(f"Wind {round(float(a['weatherWindKmh']))} km/h")
+                if (a.get("weatherPrecipitationMm") or 0) >= 0.2:
+                    w_parts.append(f"Niederschlag {float(a['weatherPrecipitationMm']):.1f} mm")
+                w_code_map = {0: "Klar", 1: "Meist klar", 2: "Leicht bewölkt", 3: "Bedeckt", 45: "Nebel", 48: "Nebel", 51: "Nieselregen", 53: "Nieselregen", 55: "Nieselregen", 61: "Leichter Regen", 63: "Regen", 65: "Starker Regen", 71: "Leichter Schnee", 73: "Schnee", 75: "Starker Schnee", 80: "Regenschauer", 81: "Regenschauer", 82: "Regenschauer", 85: "Schneeschauer", 86: "Schneeschauer", 95: "Gewitter"}
+                wc_lbl = w_code_map.get(a.get("weatherCode"))
+                if wc_lbl:
+                    w_parts.append(wc_lbl)
+                parts.append("Wetter (Open-Meteo): " + " · ".join(w_parts))
+            avg_w = int(a.get("avgPowerWatts") or 0)
+            if avg_w > 0:
+                np_w = int(a.get("normPowerWatts") or 0)
+                parts.append(f"{avg_w} W" + (f" (NP {np_w} W)" if np_w > 0 else ""))
+            cad = int(a.get("avgCadence") or 0)
+            if cad > 0:
+                parts.append(f"{cad} {'rpm' if is_cyc else 'spm'}")
+            te_a = float(a.get("aerobicTrainingEffect") or 0)
+            te_an = float(a.get("anaerobicTrainingEffect") or 0)
+            te_s = f"TE aerob {te_a:.1f}" + (f", anaerob {te_an:.1f}" if te_an >= 0.5 else "")
+            parts.append(f"Load {a.get('trainingLoad', 0)}, {te_s}")
+            lines.append(f"- {a.get('date')}: {a.get('name')} [{a.get('sportType')}] – " + ", ".join(parts))
+        rd_runs = sorted(
+            [a for a in (state.get("recentActivities") or []) if "RUN" in str(a.get("sportType") or "").upper() and ((a.get("avgCadence") or 0) > 0 or (a.get("avgGroundContactTimeMs") or 0) > 0 or (a.get("avgVerticalRatioPct") or 0) > 0)],
+            key=lambda x: str(x.get("date") or ""),
+        )
+        if len(rd_runs) >= 3:
+            recent_n = max(1, min(5, len(rd_runs) // 2))
+            rec_r = rd_runs[-recent_n:]
+            ear_r = rd_runs[:-recent_n]
+            rd_parts = []
+            for lbl, key, unit, dec, scale in [
+                ("Kadenz", "avgCadence", "spm", 0, 1.0),
+                ("BKZ", "avgGroundContactTimeMs", "ms", 0, 1.0),
+                ("Balance", "avgGroundContactBalanceLeft", "% L", 1, 1.0),
+                ("Vert. Verhältnis", "avgVerticalRatioPct", "%", 1, 1.0),
+                ("Vert. Bewegung", "avgVerticalOscillationCm", "cm", 1, 1.0),
+                ("Schrittlänge", "avgStrideLengthCm", "m", 2, 0.01),
+            ]:
+                rv = [float(x[key]) * scale for x in rec_r if (x.get(key) or 0) > 0]
+                ev = [float(x[key]) * scale for x in ear_r if (x.get(key) or 0) > 0]
+                if rv:
+                    s_cur = f"{lbl}: {sum(rv)/len(rv):.{dec}f} {unit}"
+                    if ev:
+                        s_cur += f" (davor Ø {sum(ev)/len(ev):.{dec}f} {unit})"
+                    rd_parts.append(s_cur)
+            if rd_parts:
+                lines.append(f"\n### Laufdynamik-Trend (Laufökonomie – letzte {recent_n} Läufe vs. davor aus {len(rd_runs)} Läufen)")
+                lines.extend(f"- {p}" for p in rd_parts)
     if plan:
         lines.append(f"\n### Aktiver Trainingsplan: {plan.get('title', 'Plan')} ({plan.get('goalDistance', '')}, {plan.get('totalWeeks', '')} Wochen)")
     if upcoming:

@@ -103,6 +103,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.AnnotatedString
@@ -173,6 +174,7 @@ import com.example.garminpulse.theme.Zone2Blue
 import com.example.garminpulse.theme.Zone3Green
 import com.example.garminpulse.theme.Zone4Orange
 import com.example.garminpulse.theme.Zone5Red
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -4208,7 +4210,16 @@ private fun TrainingWeekCalendarCard(
     val today = LocalDate.now()
     val todayStr = today.toString()
     val haptic = LocalHapticFeedback.current
-    var isAnyDragging by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    var draggingWorkout by remember { mutableStateOf<PlannedWorkout?>(null) }
+    var dragPointerRootX by remember { mutableFloatStateOf(0f) }
+    var dragPointerRootY by remember { mutableFloatStateOf(0f) }
+    var dragGrabOffsetY by remember { mutableFloatStateOf(0f) }
+    var hoverTargetDate by remember { mutableStateOf<String?>(null) }
+    var edgeFlipDir by remember { mutableIntStateOf(0) }
+    var pagerRootBounds by remember { mutableStateOf<Rect?>(null) }
+    val daySlotBoundsByPage = remember { mutableStateMapOf<Int, MutableMap<String, Rect>>() }
+    val isAnyDragging = draggingWorkout != null
     val thisWeekMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val baseDate = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(today)
     val selectedMonday = baseDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -4235,7 +4246,18 @@ private fun TrainingWeekCalendarCard(
     val pillListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
+    fun resolveHoverTarget(pageIdx: Int, pointerY: Float): String? {
+        val slots = daySlotBoundsByPage[pageIdx] ?: return null
+        if (slots.isEmpty()) return null
+        val direct = slots.entries.firstOrNull { pointerY in it.value.top..it.value.bottom }?.key
+        return direct ?: slots.entries.minByOrNull {
+            val centerY = (it.value.top + it.value.bottom) / 2f
+            kotlin.math.abs(centerY - pointerY)
+        }?.key
+    }
+
     LaunchedEffect(targetPageIndex) {
+        if (draggingWorkout != null) return@LaunchedEffect
         if (pagerState.currentPage != targetPageIndex) {
             pagerState.animateScrollToPage(targetPageIndex)
         }
@@ -4245,7 +4267,27 @@ private fun TrainingWeekCalendarCard(
         pillListState.animateScrollToItem((pagerState.currentPage - 2).coerceAtLeast(0))
     }
 
+    LaunchedEffect(pagerState.currentPage, draggingWorkout?.id, dragPointerRootY) {
+        if (draggingWorkout != null) {
+            hoverTargetDate = resolveHoverTarget(pagerState.currentPage, dragPointerRootY)
+        }
+    }
+
+    LaunchedEffect(draggingWorkout?.id, edgeFlipDir) {
+        if (draggingWorkout == null || edgeFlipDir == 0) return@LaunchedEffect
+        delay(420L)
+        while (draggingWorkout != null && edgeFlipDir != 0) {
+            val nextPage = (pagerState.currentPage + edgeFlipDir).coerceIn(0, weekMondays.lastIndex)
+            if (nextPage == pagerState.currentPage) break
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            pagerState.animateScrollToPage(nextPage)
+            hoverTargetDate = resolveHoverTarget(nextPage, dragPointerRootY)
+            delay(650L)
+        }
+    }
+
     LaunchedEffect(pagerState.settledPage) {
+        if (draggingWorkout != null) return@LaunchedEffect
         val pageMonday = weekMondays.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
         val curSelMon = runCatching { LocalDate.parse(selectedDate) }.getOrDefault(today)
             .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -4340,32 +4382,33 @@ private fun TrainingWeekCalendarCard(
                 }
             }
 
-            // Seitlich durchwischbarer Wochen-Pager (während Drag gesperrt)
-            HorizontalPager(
-                state = pagerState,
-                pageSpacing = 12.dp,
-                userScrollEnabled = !isAnyDragging,
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier.fillMaxWidth(),
-            ) { pageIndex ->
-                val monday = weekMondays[pageIndex]
-                val weekDays = (0..6).map { monday.plusDays(it.toLong()) }
-                val planWeekSummary = activePlan?.weeks?.firstOrNull { it.startDate == monday.toString() }
-                val pendingWeekWorkouts = state.plannedWorkouts.count { p ->
-                    val doneForWorkout = p.isCompleted || state.activities.any { it.date == p.scheduledDate && it.matchesPlannedSport(p.workout.sportType) }
-                    p.scheduledDate >= monday.toString() &&
-                        p.scheduledDate <= monday.plusDays(6).toString() &&
-                        p.scheduledDate >= todayStr &&
-                        !doneForWorkout &&
-                        p.scheduledDate !in state.restDays
-                }
-                val daySlotBounds = remember(pageIndex) { mutableStateMapOf<String, Rect>() }
-                var draggingWorkout by remember(pageIndex) { mutableStateOf<PlannedWorkout?>(null) }
-                var dragOffsetY by remember(pageIndex) { mutableFloatStateOf(0f) }
-                var dragPointerRootY by remember(pageIndex) { mutableFloatStateOf(0f) }
-                var hoverTargetDate by remember(pageIndex) { mutableStateOf<String?>(null) }
+            // Seitlich durchwischbarer Wochen-Pager (während Drag per Rand-Auto-Flip wochenübergreifend!)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords -> pagerRootBounds = coords.boundsInRoot() },
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 3,
+                    pageSpacing = 12.dp,
+                    userScrollEnabled = !isAnyDragging,
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { pageIndex ->
+                    val monday = weekMondays[pageIndex]
+                    val weekDays = (0..6).map { monday.plusDays(it.toLong()) }
+                    val planWeekSummary = activePlan?.weeks?.firstOrNull { it.startDate == monday.toString() }
+                    val pendingWeekWorkouts = state.plannedWorkouts.count { p ->
+                        val doneForWorkout = p.isCompleted || state.activities.any { it.date == p.scheduledDate && it.matchesPlannedSport(p.workout.sportType) }
+                        p.scheduledDate >= monday.toString() &&
+                            p.scheduledDate <= monday.plusDays(6).toString() &&
+                            p.scheduledDate >= todayStr &&
+                            !doneForWorkout &&
+                            p.scheduledDate !in state.restDays
+                    }
 
-                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (planWeekSummary != null || (hasDirectPush && pendingWeekWorkouts > 0)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             if (planWeekSummary != null) {
@@ -4441,7 +4484,7 @@ private fun TrainingWeekCalendarCard(
                                     .fillMaxWidth()
                                     .zIndex(if (isSourceDay) 10f else 0f)
                                     .onGloballyPositioned { coords ->
-                                        daySlotBounds[dateStr] = coords.boundsInRoot()
+                                        daySlotBoundsByPage.getOrPut(pageIndex) { mutableMapOf() }[dateStr] = coords.boundsInRoot()
                                     },
                             ) {
                                 // Ruhetag oder absolvierte Aktivität(en) ohne weitere offene Einheiten
@@ -4559,10 +4602,7 @@ private fun TrainingWeekCalendarCard(
                                                 .zIndex(if (isDraggingThis) 10f else 0f)
                                                 .graphicsLayer {
                                                     if (isDraggingThis) {
-                                                        translationY = dragOffsetY
-                                                        scaleX = 1.02f
-                                                        scaleY = 1.02f
-                                                        shadowElevation = 24f
+                                                        alpha = 0.28f
                                                     }
                                                 }
                                                 .border(
@@ -4583,47 +4623,48 @@ private fun TrainingWeekCalendarCard(
                                                 )
                                                 .then(
                                                     if (canDrag) {
-                                                        Modifier.pointerInput(dw.id, dateStr, todayStr) {
+                                                        val edgeThresholdPx = with(density) { 54.dp.toPx() }
+                                                        Modifier.pointerInput(dw.id, dateStr, todayStr, pageIndex) {
                                                             detectDragGesturesAfterLongPress(
                                                                 onDragStart = { startOffset ->
                                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    val slotRect = daySlotBoundsByPage[pageIndex]?.get(dateStr)
+                                                                    dragPointerRootX = (slotRect?.left ?: 0f) + startOffset.x
+                                                                    dragPointerRootY = (slotRect?.top ?: 0f) + startOffset.y
+                                                                    dragGrabOffsetY = startOffset.y.coerceIn(0f, 90f)
                                                                     draggingWorkout = dw
-                                                                    isAnyDragging = true
-                                                                    onDraggingChanged(true)
-                                                                    dragOffsetY = 0f
-                                                                    val cardTop = daySlotBounds[dateStr]?.top ?: 0f
-                                                                    dragPointerRootY = cardTop + startOffset.y
+                                                                    edgeFlipDir = 0
                                                                     hoverTargetDate = dateStr
+                                                                    onDraggingChanged(true)
                                                                 },
                                                                 onDrag = { change, dragAmount ->
                                                                     change.consume()
-                                                                    dragOffsetY += dragAmount.y
+                                                                    dragPointerRootX += dragAmount.x
                                                                     dragPointerRootY += dragAmount.y
-                                                                    val direct = daySlotBounds.entries.firstOrNull {
-                                                                        dragPointerRootY in it.value.top..it.value.bottom
-                                                                    }?.key
-                                                                    hoverTargetDate = direct ?: daySlotBounds.entries.minByOrNull {
-                                                                        val centerY = (it.value.top + it.value.bottom) / 2f
-                                                                        kotlin.math.abs(centerY - dragPointerRootY)
-                                                                    }?.key
+                                                                    val pBounds = pagerRootBounds
+                                                                    edgeFlipDir = when {
+                                                                        pBounds != null && dragPointerRootX >= pBounds.right - edgeThresholdPx && pagerState.currentPage < weekMondays.lastIndex -> 1
+                                                                        pBounds != null && dragPointerRootX <= pBounds.left + edgeThresholdPx && pagerState.currentPage > 0 -> -1
+                                                                        else -> 0
+                                                                    }
+                                                                    hoverTargetDate = resolveHoverTarget(pagerState.currentPage, dragPointerRootY)
                                                                 },
                                                                 onDragEnd = {
                                                                     val src = draggingWorkout
                                                                     val target = hoverTargetDate
                                                                     draggingWorkout = null
-                                                                    dragOffsetY = 0f
                                                                     hoverTargetDate = null
-                                                                    isAnyDragging = false
+                                                                    edgeFlipDir = 0
                                                                     onDraggingChanged(false)
                                                                     if (src != null && target != null && target != src.scheduledDate && target >= todayStr) {
                                                                         onMoveOrSwapWorkout(src, target)
+                                                                        onSelectCalendarDate(target)
                                                                     }
                                                                 },
                                                                 onDragCancel = {
                                                                     draggingWorkout = null
-                                                                    dragOffsetY = 0f
                                                                     hoverTargetDate = null
-                                                                    isAnyDragging = false
+                                                                    edgeFlipDir = 0
                                                                     onDraggingChanged(false)
                                                                 },
                                                             )
@@ -4724,13 +4765,138 @@ private fun TrainingWeekCalendarCard(
 
                     if (pendingWeekWorkouts > 0) {
                         Text(
-                            text = "Tipp: Einheit gedrückt halten & ziehen zum Verschieben oder Tauschen",
+                            text = "Tipp: Einheit gedrückt halten & ziehen – zum linken/rechten Rand ziehen wechselt die Woche",
                             fontSize = 10.sp,
                             color = TextMuted,
                             modifier = Modifier.padding(top = 2.dp, start = 4.dp),
                         )
                     }
                 }
+            }
+
+            // Edge-Zonen-Indikatoren + schwebende Drag-Vorschau für wochenübergreifendes Verschieben
+            val activeDrag = draggingWorkout
+            val pBounds = pagerRootBounds
+            if (activeDrag != null && pBounds != null) {
+                if (pagerState.currentPage > 0) {
+                    val activeLeft = edgeFlipDir == -1
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (activeLeft) GarminCyan.copy(alpha = 0.24f) else SurfaceCardElevated.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .zIndex(15f)
+                            .border(
+                                width = if (activeLeft) 1.5.dp else 0.5.dp,
+                                color = if (activeLeft) GarminCyan else SurfaceBorder,
+                                shape = RoundedCornerShape(10.dp),
+                            ),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
+                        ) {
+                            Icon(Icons.Rounded.ChevronLeft, null, tint = if (activeLeft) GarminCyan else TextMuted, modifier = Modifier.size(18.dp))
+                            Text("Vorige", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = if (activeLeft) GarminCyan else TextMuted)
+                        }
+                    }
+                }
+                if (pagerState.currentPage < weekMondays.lastIndex) {
+                    val activeRight = edgeFlipDir == 1
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (activeRight) GarminCyan.copy(alpha = 0.24f) else SurfaceCardElevated.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .zIndex(15f)
+                            .border(
+                                width = if (activeRight) 1.5.dp else 0.5.dp,
+                                color = if (activeRight) GarminCyan else SurfaceBorder,
+                                shape = RoundedCornerShape(10.dp),
+                            ),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
+                        ) {
+                            Icon(Icons.Rounded.ChevronRight, null, tint = if (activeRight) GarminCyan else TextMuted, modifier = Modifier.size(18.dp))
+                            Text("Nächste", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = if (activeRight) GarminCyan else TextMuted)
+                        }
+                    }
+                }
+
+                val ghostCatColor = workoutCategoryColor(activeDrag.workout, activeDrag.isRaceDay)
+                val targetDateLabel = when {
+                    edgeFlipDir == -1 -> "‹ Vorige Woche"
+                    edgeFlipDir == 1 -> "Nächste Woche ›"
+                    hoverTargetDate != null -> runCatching {
+                        val td = LocalDate.parse(hoverTargetDate)
+                        "→ ${shortDayName(td.dayOfWeek)}, ${td.format(DateTimeFormatter.ofPattern("d. MMM"))}"
+                    }.getOrDefault("")
+                    else -> ""
+                }
+                val ghostY = (dragPointerRootY - pBounds.top - dragGrabOffsetY).coerceIn(0f, (pBounds.height - 56f).coerceAtLeast(0f))
+                val ghostX = ((dragPointerRootX - pBounds.center.x) * 0.12f).coerceIn(-28f, 28f)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SurfaceCardElevated,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.86f)
+                        .align(Alignment.TopCenter)
+                        .zIndex(20f)
+                        .graphicsLayer {
+                            translationX = ghostX
+                            translationY = ghostY
+                            scaleX = 1.03f
+                            scaleY = 1.03f
+                        }
+                        .border(1.5.dp, ghostCatColor, RoundedCornerShape(12.dp)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(ghostCatColor),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeDrag.workout.title,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${activeDrag.workout.estimatedDurationMinutes} Min · Load ${activeDrag.workout.estimatedTrainingLoad}",
+                                fontSize = 10.sp,
+                                color = TextSecondary,
+                            )
+                        }
+                        if (targetDateLabel.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = (if (edgeFlipDir != 0) GarminCyan else ghostCatColor).copy(alpha = 0.18f),
+                            ) {
+                                Text(
+                                    text = targetDateLabel,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (edgeFlipDir != 0) GarminCyan else ghostCatColor,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             }
         }
     }

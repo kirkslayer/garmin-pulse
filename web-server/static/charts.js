@@ -92,8 +92,53 @@ export function renderTrendChart({
   forceMin = null,
   forceMax = null,
 }) {
-  const valid = points.filter((p) => p && p.v != null && Number.isFinite(Number(p.v)));
-  if (valid.length < 2) {
+  const isNum = (p) => p && p.v != null && Number.isFinite(Number(p.v));
+  const valid = points.filter(isNum);
+  const secList = Array.isArray(secondaryPoints) ? secondaryPoints : [];
+  const secValid = secList.filter(isNum);
+  if (valid.length < 2 && secValid.length < 2) {
+    return `<div class="chart-empty">Zu wenige Messpunkte im gewählten Zeitraum.</div>`;
+  }
+
+  // Build unified chronological X-axis so both series always share exact date slots
+  const sameShape = secList.length === points.length && points.every((p, i) => (p?.label ?? "") === (secList[i]?.label ?? ""));
+  const timeline = [];
+  if (sameShape) {
+    for (let i = 0; i < points.length; i++) {
+      const p1 = points[i];
+      const p2 = secList[i];
+      const v1 = isNum(p1) ? Number(p1.v) : null;
+      const v2 = isNum(p2) ? Number(p2.v) : null;
+      if (v1 != null || v2 != null) {
+        timeline.push({ label: p1?.label ?? p2?.label ?? String(i), v1, v2 });
+      }
+    }
+  } else {
+    const byLabel = new Map();
+    points.forEach((p) => {
+      if (!isNum(p)) return;
+      const lbl = String(p.label ?? "");
+      if (!byLabel.has(lbl)) {
+        const entry = { label: lbl, v1: Number(p.v), v2: null };
+        byLabel.set(lbl, entry);
+        timeline.push(entry);
+      } else {
+        byLabel.get(lbl).v1 = Number(p.v);
+      }
+    });
+    secList.forEach((p) => {
+      if (!isNum(p)) return;
+      const lbl = String(p.label ?? "");
+      if (!byLabel.has(lbl)) {
+        const entry = { label: lbl, v1: null, v2: Number(p.v) };
+        byLabel.set(lbl, entry);
+        timeline.push(entry);
+      } else {
+        byLabel.get(lbl).v2 = Number(p.v);
+      }
+    });
+  }
+  if (timeline.length < 2) {
     return `<div class="chart-empty">Zu wenige Messpunkte im gewählten Zeitraum.</div>`;
   }
 
@@ -106,42 +151,53 @@ export function renderTrendChart({
   const innerW = w - padL - padR;
   const innerH = h - padT - padB;
 
-  const allVals = valid.map((p) => Number(p.v));
-  const secValid = (secondaryPoints || []).filter((p) => p && p.v != null && Number.isFinite(Number(p.v)));
-  secValid.forEach((p) => allVals.push(Number(p.v)));
+  const allVals = [];
+  timeline.forEach((t) => {
+    if (t.v1 != null) allVals.push(t.v1);
+    if (t.v2 != null) allVals.push(t.v2);
+  });
   if (corridor) {
     allVals.push(corridor.low, corridor.high);
   }
 
-  let yMin = forceMin != null ? forceMin : Math.min(...allVals);
+  const rawMin = Math.min(...allVals);
+  let yMin = forceMin != null ? forceMin : rawMin;
   let yMax = forceMax != null ? forceMax : Math.max(...allVals);
   if (yMax <= yMin) {
-    yMin -= 1;
+    yMin = rawMin >= 0 && forceMin == null ? Math.max(0, yMin - 1) : yMin - 1;
     yMax += 1;
   } else {
     const pad = (yMax - yMin) * 0.12;
-    if (forceMin == null) yMin = Math.floor((yMin - pad) * 10) / 10;
+    if (forceMin == null) {
+      const padded = Math.floor((yMin - pad) * 10) / 10;
+      yMin = rawMin >= 0 ? Math.max(0, padded) : padded;
+    }
     if (forceMax == null) yMax = Math.ceil((yMax + pad) * 10) / 10;
   }
 
   const xOf = (idx, total) => (total <= 1 ? padL + innerW / 2 : padL + (idx / (total - 1)) * innerW);
   const yOf = (val) => padT + innerH - ((Number(val) - yMin) / (yMax - yMin)) * innerH;
 
-  const coords = valid.map((p, i) => ({ x: xOf(i, valid.length), y: yOf(p.v), label: p.label, v: Number(p.v) }));
-  const lineD = coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
-  const areaD = `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`;
+  const axisCoords = timeline.map((t, i) => ({
+    idx: i,
+    x: xOf(i, timeline.length),
+    label: t.label,
+    v1: t.v1,
+    v2: t.v2,
+    y1: t.v1 != null ? yOf(t.v1) : null,
+    y2: t.v2 != null ? yOf(t.v2) : null,
+  }));
 
-  let secPath = "";
-  let secMap = new Map();
-  if (secValid.length >= 2) {
-    secValid.forEach((p) => secMap.set(p.label, Number(p.v)));
-    const sCoords = secValid.map((p) => {
-      const idx = valid.findIndex((vp) => vp.label === p.label);
-      const x = idx >= 0 ? xOf(idx, valid.length) : padL;
-      return { x, y: yOf(p.v) };
-    });
-    secPath = sCoords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
-  }
+  const coords = axisCoords.filter((c) => c.v1 != null).map((c) => ({ x: c.x, y: c.y1, label: c.label, v: c.v1 }));
+  const lineD = coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
+  const areaD = coords.length >= 2
+    ? `${lineD} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`
+    : "";
+
+  const sCoords = axisCoords.filter((c) => c.v2 != null).map((c) => ({ x: c.x, y: c.y2, label: c.label, v: c.v2 }));
+  const secPath = sCoords.length >= 2
+    ? sCoords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ")
+    : "";
 
   const gridTicks = [0, 0.33, 0.67, 1].map((t) => {
     const val = yMin + (yMax - yMin) * (1 - t);
@@ -152,12 +208,12 @@ export function renderTrendChart({
     `;
   }).join("");
 
-  const tickIdxs = pickEvenTickIndices(coords.length, 5);
+  const tickIdxs = pickEvenTickIndices(axisCoords.length, 5);
   const xLabels = tickIdxs
     .map((idx) => {
-      const c = coords[idx];
-      const anchor = idx === 0 ? "start" : idx === coords.length - 1 ? "end" : "middle";
-      const tx = idx === 0 ? padL : idx === coords.length - 1 ? w - padR : c.x;
+      const c = axisCoords[idx];
+      const anchor = idx === 0 ? "start" : idx === axisCoords.length - 1 ? "end" : "middle";
+      const tx = idx === 0 ? padL : idx === axisCoords.length - 1 ? w - padR : c.x;
       return `<text x="${tx.toFixed(1)}" y="${h - 7}" text-anchor="${anchor}" fill="var(--text-muted)" font-size="9.5" class="tnum">${esc(c.label)}</text>`;
     })
     .join("");
@@ -169,18 +225,18 @@ export function renderTrendChart({
     corridorSvg = `<rect x="${padL}" y="${cy1.toFixed(1)}" width="${innerW}" height="${Math.max(1, cy2 - cy1).toFixed(1)}" fill="var(--emerald)" opacity="0.11" rx="2" />`;
   }
 
-  const ptsPayload = coords.map((c) => {
-    const secVal = secMap.has(c.label) ? secMap.get(c.label) : null;
-    const text = secVal != null && secondaryLabel
-      ? `${c.label} · ${primaryLabel || "Wert"}: ${fmtNum(c.v, decimals)} ${unit} · ${secondaryLabel}: ${fmtNum(secVal, decimals)} ${unit}`
-      : `${c.label} · ${fmtNum(c.v, decimals)} ${unit}`;
-    return { xPct: (c.x / w) * 100, x: c.x, y: c.y, text };
+  const ptsPayload = axisCoords.map((c) => {
+    const parts = [c.label];
+    if (c.v1 != null) parts.push(`${secondaryLabel ? (primaryLabel || "Wert") + ": " : ""}${fmtNum(c.v1, decimals)} ${unit}`);
+    if (c.v2 != null && secondaryLabel) parts.push(`${secondaryLabel}: ${fmtNum(c.v2, decimals)} ${unit}`);
+    return { xPct: (c.x / w) * 100, x: c.x, y: c.y1 != null ? c.y1 : c.y2, text: parts.join(" · ") };
   });
 
-  const avg = valid.reduce((a, p) => a + Number(p.v), 0) / valid.length;
-  const mn = Math.min(...valid.map((p) => Number(p.v)));
-  const mx = Math.max(...valid.map((p) => Number(p.v)));
-  const last = Number(valid[valid.length - 1].v);
+  const statsSource = valid.length ? valid : secValid;
+  const avg = statsSource.reduce((a, p) => a + Number(p.v), 0) / statsSource.length;
+  const mn = Math.min(...statsSource.map((p) => Number(p.v)));
+  const mx = Math.max(...statsSource.map((p) => Number(p.v)));
+  const last = Number(statsSource[statsSource.length - 1].v);
 
   return `
     <div class="chart-stats tnum">
@@ -204,9 +260,9 @@ export function renderTrendChart({
         </defs>
         ${gridTicks}
         ${corridorSvg}
-        <path d="${areaD}" fill="url(#grad-${esc(id)})" />
+        ${areaD ? `<path d="${areaD}" fill="url(#grad-${esc(id)})" />` : ""}
         ${secPath ? `<path d="${secPath}" fill="none" stroke="${secondaryColor}" stroke-width="1.8" stroke-dasharray="5 4" />` : ""}
-        <path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+        ${lineD ? `<path d="${lineD}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />` : ""}
         ${coords.length <= 35 ? coords.map((c) => `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.6" fill="${color}" />`).join("") : ""}
         <line class="chart-crosshair hidden" x1="0" y1="${padT}" x2="0" y2="${padT + innerH}" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="2 2" />
         <circle class="chart-dot hidden" cx="0" cy="0" r="4.5" fill="${color}" stroke="var(--surface)" stroke-width="2" />

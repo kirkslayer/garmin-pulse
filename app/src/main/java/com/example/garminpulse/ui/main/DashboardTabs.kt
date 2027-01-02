@@ -69,9 +69,13 @@ import com.example.garminpulse.data.DetailMetricType
 import com.example.garminpulse.data.GarminActivity
 import com.example.garminpulse.data.HeroMetricType
 import com.example.garminpulse.data.HeroSectionConfig
+import com.example.garminpulse.data.PlannedWorkout
+import com.example.garminpulse.data.formatExpectedDistance
+import com.example.garminpulse.data.formatOpenMeteoWeatherSummary
 import com.example.garminpulse.data.getIntradayBodyBattery
 import com.example.garminpulse.data.getIntradayHeartRate
 import com.example.garminpulse.data.getIntradayStress
+import com.example.garminpulse.data.matchesPlannedSport
 import com.example.garminpulse.theme.CoachGold
 import com.example.garminpulse.theme.EpixEmerald
 import com.example.garminpulse.theme.GarminCyan
@@ -97,6 +101,7 @@ fun TodayDashboardTab(
     onOpenMetricDetail: (DetailMetricType) -> Unit,
     onOpenAiCoach: () -> Unit,
     onOpenActivity: (GarminActivity) -> Unit,
+    onOpenPlannedWorkout: (String) -> Unit = {},
     onOpenHeroConfig: () -> Unit = {},
     onCloseHeroConfig: () -> Unit = {},
     onSaveHeroConfig: (HeroSectionConfig) -> Unit = {},
@@ -248,6 +253,24 @@ fun TodayDashboardTab(
                     )
                 },
             )
+
+            val dayActivities = remember(state.activities, today.date) {
+                state.activities.filter { it.date == today.date }
+            }
+            val dayPlanned = remember(state.plannedWorkouts, today.date) {
+                state.plannedWorkouts.filter { it.scheduledDate == today.date }
+            }
+            if (dayActivities.isNotEmpty() || dayPlanned.isNotEmpty()) {
+                TodayTrainingSummaryCard(
+                    dateStr = today.date,
+                    isHistoryDay = isHistoryDay,
+                    dayActivities = dayActivities,
+                    dayPlanned = dayPlanned,
+                    recentActivities = state.activities,
+                    onOpenActivity = onOpenActivity,
+                    onOpenPlannedWorkout = onOpenPlannedWorkout,
+                )
+            }
 
             val sleepSection: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -3430,15 +3453,19 @@ fun ActivitySummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = SurfaceCardElevated,
+                        modifier = Modifier.height(26.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Favorite,
@@ -3449,6 +3476,9 @@ fun ActivitySummaryCard(
                             Text(
                                 text = "Ø ${activity.avgHeartRate} bpm",
                                 fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 1,
+                                softWrap = false,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextPrimary,
                                 style = TextStyle(fontFeatureSettings = "tnum"),
@@ -3458,27 +3488,45 @@ fun ActivitySummaryCard(
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = SurfaceCardElevated,
+                        modifier = Modifier.height(26.dp),
                     ) {
-                        Text(
-                            text = "TE ${activity.aerobicTrainingEffect} / ${activity.anaerobicTrainingEffect}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = EpixEmerald,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        ) {
+                            Text(
+                                text = "TE ${activity.aerobicTrainingEffect} / ${activity.anaerobicTrainingEffect}",
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EpixEmerald,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
                     }
                     if (activity.polarRunningIndex > 0) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = HrvViolet.copy(alpha = 0.16f),
+                            modifier = Modifier.height(26.dp),
                         ) {
-                            Text(
-                                text = "RI ${activity.polarRunningIndex} (${activity.polarRunningRating})",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = HrvViolet,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            ) {
+                                Text(
+                                    text = "RI ${activity.polarRunningIndex} (${activity.polarRunningRating})",
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HrvViolet,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                )
+                            }
                         }
                     }
                 }
@@ -3553,7 +3601,7 @@ fun ActivityDetailView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${activity.deviceName} • ${activity.startTimeLocal}",
+                        text = activity.startTimeLocal,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextSecondary,
@@ -3589,12 +3637,33 @@ fun ActivityDetailView(
                 val durSec = activity.durationSeconds % 60
                 val actStats = String.format(java.util.Locale.GERMANY, "%.2f km • %d:%02d min • %s • +%d m", activity.distanceMeters / 1000f, durMin, durSec, paceFormatted, activity.elevationGainMeters)
 
-                if (activity.gpsTrack.isNotEmpty()) {
-                    GpsRouteCanvas(
+                val isCyclingAct = activity.sportType.uppercase().contains("CYCL") || activity.sportType.uppercase().contains("BIKE")
+                if (activity.gpsTrack.count { it.lat != 0.0 && it.lon != 0.0 } >= 2) {
+                    ActivityRouteMapCard(
                         points = activity.gpsTrack,
+                        isCycling = isCyclingAct,
+                        hrZoneFloors = hrZoneFloors,
+                        maxHrConfigured = maxHrConfigured,
                         activityName = activity.name,
                         statsSummary = actStats,
                     )
+                }
+
+                activity.formatOpenMeteoWeatherSummary()?.let { weatherSummary ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SurfaceCardElevated,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Wetter (Open-Meteo):", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
+                            Text(weatherSummary, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                        }
+                    }
                 }
 
                 // Row 1: Core Distance, Pace, Elevation, Calories
@@ -3711,7 +3780,7 @@ fun ActivityDetailView(
                         CleanMetricBox(
                             label = "Schweißverlust & Temp.",
                             value = "${activity.waterEstimatedMl} ml",
-                            sub = if (activity.maxTempC > 0) "${activity.minTempC}–${activity.maxTempC} °C" else "Hydration",
+                            sub = activity.weatherTempC?.let { String.format(java.util.Locale.GERMANY, "%.1f °C außen", it) } ?: "Hydration",
                             valueColor = GarminCyan,
                             modifier = Modifier.weight(1f),
                         )
@@ -4548,5 +4617,245 @@ private fun HistoricalTrendsTabContent(
             verticalSpacing = 14.dp,
             cards = trendCards,
         )
+
+        RunningDynamicsHistorySection(
+            activities = state.activities,
+            isTablet = isTablet,
+        )
+    }
+}
+
+@Composable
+private fun TodayTrainingSummaryCard(
+    dateStr: String,
+    isHistoryDay: Boolean,
+    dayActivities: List<GarminActivity>,
+    dayPlanned: List<PlannedWorkout>,
+    recentActivities: List<GarminActivity>,
+    onOpenActivity: (GarminActivity) -> Unit,
+    onOpenPlannedWorkout: (String) -> Unit,
+) {
+    val visiblePlanned = dayPlanned.filter { p ->
+        dayActivities.none { it.matchesPlannedSport(p.workout.sportType) }
+    }
+    val completedCount = dayActivities.size + visiblePlanned.count { it.isCompleted }
+    val openPlannedCount = visiblePlanned.count { !it.isCompleted }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = SurfaceCard,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.5.dp, SurfaceBorder, RoundedCornerShape(24.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (isHistoryDay) "Training · $dateStr" else "Training heute",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (completedCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = EpixEmerald.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = "$completedCount absolviert",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EpixEmerald,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    if (openPlannedCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = GarminCyan.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = "$openPlannedCount geplant",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = GarminCyan,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            dayActivities.forEach { act ->
+                val isCycling = act.sportType.uppercase().contains("CYCL") || act.sportType.uppercase().contains("BIKE")
+                val isStrength = act.sportType.uppercase().contains("STRENGTH")
+                val accent = when {
+                    isStrength -> HrvViolet
+                    isCycling -> EpixEmerald
+                    act.sportType.uppercase().contains("TRAIL") -> StressOrange
+                    else -> GarminCyan
+                }
+                val icon = when {
+                    isStrength -> Icons.Rounded.FitnessCenter
+                    isCycling -> Icons.AutoMirrored.Rounded.DirectionsBike
+                    act.sportType.uppercase().contains("WALK") || act.sportType.uppercase().contains("HIK") -> Icons.AutoMirrored.Rounded.DirectionsWalk
+                    else -> Icons.AutoMirrored.Rounded.DirectionsRun
+                }
+                val metaParts = buildList {
+                    if (act.distanceMeters >= 100f) {
+                        add(String.format(java.util.Locale.GERMANY, "%.1f km", act.distanceMeters / 1000f))
+                    }
+                    add("${(act.durationSeconds / 60).coerceAtLeast(1)} Min.")
+                    if (act.elevationGainMeters > 0) add("+${act.elevationGainMeters} hm")
+                    if (isCycling && act.avgSpeedKmh > 0f) {
+                        add(String.format(java.util.Locale.GERMANY, "%.1f km/h", act.avgSpeedKmh))
+                    } else if (!isStrength && act.avgPaceSecPerKm > 0) {
+                        add(String.format(java.util.Locale.US, "%d:%02d /km", act.avgPaceSecPerKm / 60, act.avgPaceSecPerKm % 60))
+                    }
+                    if (act.avgHeartRate > 0) add("Ø ${act.avgHeartRate} bpm")
+                    add("Load ${act.trainingLoad}")
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCardElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenActivity(act) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = act.name,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = metaParts.joinToString(" · "),
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = EpixEmerald.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = "Absolviert",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EpixEmerald,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            visiblePlanned.forEach { planned ->
+                val w = planned.workout
+                val isCycling = w.sportType.uppercase().contains("CYCL") || w.sportType.uppercase().contains("BIKE")
+                val isStrength = w.sportType.uppercase().contains("STRENGTH")
+                val accent = when {
+                    isStrength -> HrvViolet
+                    isCycling -> EpixEmerald
+                    else -> GarminCyan
+                }
+                val icon = when {
+                    isStrength -> Icons.Rounded.FitnessCenter
+                    isCycling -> Icons.AutoMirrored.Rounded.DirectionsBike
+                    else -> Icons.AutoMirrored.Rounded.DirectionsRun
+                }
+                val isDone = planned.isCompleted || dayActivities.any { it.matchesPlannedSport(w.sportType) }
+                val expDist = w.formatExpectedDistance(recentActivities)
+                val metaParts = buildList {
+                    add("${w.estimatedDurationMinutes} Min.")
+                    if (expDist != null) add(expDist)
+                    add("Load ${w.estimatedTrainingLoad}")
+                    if (w.focusCategory.isNotBlank()) add(w.focusCategory)
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SurfaceCardElevated,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenPlannedWorkout(dateStr) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = w.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = metaParts.joinToString(" · "),
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                        val badgeColor = if (isDone) EpixEmerald else accent
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = badgeColor.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = if (isDone) "Absolviert" else "Geplant",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeColor,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

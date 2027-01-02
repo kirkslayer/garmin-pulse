@@ -262,17 +262,18 @@ data class DailyHealthSummary(
 fun formatGarminStressQualifier(qualifier: String, stressAvg: Int): String {
     val q = qualifier.trim().uppercase()
     return when {
-        q == "REST" || q == "CALM" -> "Entspannt"
-        q == "LOW" -> "Niedrig"
-        q == "MEDIUM" -> "Mittel"
-        q == "HIGH" -> "Hoch"
-        q == "BALANCED" -> "Ausgeglichen"
+        q == "REST" || q == "CALM" || q == "CALM_AWAKE" || q == "RESTFUL" -> "Entspannt"
         q == "VERY_LOW" -> "Sehr niedrig"
-        q.isNotBlank() && q != "UNKNOWN" -> qualifier
+        q == "LOW" -> "Niedrig"
+        q == "MEDIUM" || q == "MODERATE" -> "Mittel"
+        q == "BALANCED" || q == "BALANCED_DAY" -> "Ausgeglichen"
+        q == "STRESSFUL" || q == "STRESSFUL_DAY" || q == "HIGH" -> "Hoch"
+        q == "VERY_STRESSFUL" || q == "VERY_STRESSFUL_DAY" || q == "VERY_HIGH" -> "Sehr hoch"
         stressAvg in 1..25 -> "Entspannt"
         stressAvg in 26..50 -> "Niedrig"
         stressAvg in 51..75 -> "Mäßig"
         stressAvg > 75 -> "Hoch"
+        q.isNotBlank() && q != "UNKNOWN" && !q.contains("_") -> qualifier
         else -> "Normal"
     }
 }
@@ -398,9 +399,61 @@ data class GarminActivity(
     val phaseSummaries: List<ActivityPhaseSummary> = emptyList(),
     val gpsTrack: List<GpsPoint> = emptyList(),
     val timeSeries: ActivityTimeSeries = ActivityTimeSeries(),
+    val startLat: Double = 0.0,
+    val startLon: Double = 0.0,
+    val weatherTempC: Float? = null,
+    val weatherApparentTempC: Float? = null,
+    val weatherWindKmh: Float? = null,
+    val weatherPrecipitationMm: Float? = null,
+    val weatherCode: Int? = null,
 ) {
     val effectiveCardioLoad: Int
         get() = if (cardioLoadGoogle > 0) cardioLoadGoogle else computeGoogleCardioLoad(durationSeconds, avgHeartRate, sportType)
+}
+
+fun formatWmoWeatherCodeDe(code: Int?): String = when (code) {
+    null -> ""
+    0 -> "Klar"
+    1 -> "Meist klar"
+    2 -> "Leicht bewölkt"
+    3 -> "Bedeckt"
+    45, 48 -> "Nebel"
+    51, 53, 55 -> "Nieselregen"
+    56, 57 -> "Gefr. Nieselregen"
+    61 -> "Leichter Regen"
+    63 -> "Regen"
+    65 -> "Starker Regen"
+    66, 67 -> "Eisregen"
+    71 -> "Leichter Schnee"
+    73 -> "Schnee"
+    75 -> "Starker Schnee"
+    77 -> "Schneegriesel"
+    80, 81, 82 -> "Regenschauer"
+    85, 86 -> "Schneeschauer"
+    95 -> "Gewitter"
+    96, 99 -> "Gewitter mit Hagel"
+    else -> ""
+}
+
+fun GarminActivity.formatOpenMeteoWeatherSummary(): String? {
+    val temp = weatherTempC ?: return null
+    val parts = mutableListOf<String>()
+    val tStr = String.format(java.util.Locale.GERMANY, "%.1f °C", temp)
+    val appStr = weatherApparentTempC?.let { app ->
+        if (kotlin.math.abs(app - temp) >= 1.0f) {
+            String.format(java.util.Locale.GERMANY, " (gefühlt %.1f °C)", app)
+        } else ""
+    }.orEmpty()
+    parts.add("$tStr$appStr")
+    weatherWindKmh?.takeIf { it >= 1f }?.let {
+        parts.add(String.format(java.util.Locale.GERMANY, "Wind %.0f km/h", it))
+    }
+    weatherPrecipitationMm?.takeIf { it >= 0.2f }?.let {
+        parts.add(String.format(java.util.Locale.GERMANY, "Niederschlag %.1f mm", it))
+    }
+    val cond = formatWmoWeatherCodeDe(weatherCode)
+    if (cond.isNotBlank()) parts.add(cond)
+    return parts.joinToString(" · ")
 }
 
 fun computeGoogleCardioLoad(

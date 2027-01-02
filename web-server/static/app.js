@@ -3,7 +3,16 @@ import {
   renderPerformanceTab,
   renderActivitiesTab,
   renderHistoryTab,
-} from "./views.js?v=5";
+} from "./views.js?v=12";
+
+let weekDragHoverTimer = null;
+let globalDragEndBound = false;
+function clearWeekDragHoverTimer() {
+  if (weekDragHoverTimer) {
+    clearTimeout(weekDragHoverTimer);
+    weekDragHoverTimer = null;
+  }
+}
 
 const STORAGE_TOKEN_KEY = "garminpulse_sync_token";
 const STORAGE_THEME_KEY = "garminpulse_theme_mode";
@@ -474,6 +483,14 @@ function render() {
     onSelectHealthDate: (dateStr) => { appState.selectedHealthDate = dateStr; render(); },
     onSwitchTab: (tab) => { appState.activeTab = tab; render(); },
     onOpenActivity: (actId) => { appState.selectedActivityId = actId; appState.activeTab = "activities"; render(); },
+    onOpenPlannedWorkout: (dateStr, workoutId) => {
+      appState.selectedDate = dateStr;
+      appState.selectedWorkoutId = workoutId || null;
+      appState.currentMonday = getMonday(parseIsoDate(dateStr));
+      appState.activeTab = "coach";
+      appState.coachSubTab = "plan";
+      render();
+    },
     onActivitySearch: (q) => {
       appState.activitySearch = q;
       renderActivitiesTab(document.getElementById("tabActivities"), appState, viewActions);
@@ -939,13 +956,58 @@ function renderCalendar() {
     </div>
     <div class="week-pills">${pillsHtml}</div>
     <div class="day-list">${daysHtml}</div>
-    <div style="font-size:10.5px;color:var(--text-muted);margin-top:8px;">Tipp: Einheit per Drag &amp; Drop auf einen anderen Tag verschieben oder tauschen.</div>
+    <div style="font-size:10.5px;color:var(--text-muted);margin-top:8px;">Tipp: Einheit ziehen – über ‹ / › oder eine Wochen-Pille ziehen wechselt die Woche.</div>
   `;
 
-  document.getElementById("prevWeekBtn").onclick = () => { appState.currentMonday = addDays(appState.currentMonday, -7); renderCalendar(); };
-  document.getElementById("nextWeekBtn").onclick = () => { appState.currentMonday = addDays(appState.currentMonday, 7); renderCalendar(); };
+  if (!globalDragEndBound) {
+    globalDragEndBound = true;
+    window.addEventListener("dragend", () => {
+      appState.draggingWorkoutId = null;
+      clearWeekDragHoverTimer();
+      document.querySelectorAll(".drag-hover,.drop-over").forEach((n) => n.classList.remove("drag-hover", "drop-over"));
+    });
+  }
+
+  const bindWeekJumpTarget = (node, delayMs, jumpFn) => {
+    if (!node) return;
+    node.ondragover = (e) => {
+      if (!appState.draggingWorkoutId) return;
+      e.preventDefault();
+      if (!node.classList.contains("drag-hover")) {
+        node.classList.add("drag-hover");
+        clearWeekDragHoverTimer();
+        weekDragHoverTimer = setTimeout(() => {
+          weekDragHoverTimer = null;
+          if (!appState.draggingWorkoutId) return;
+          jumpFn();
+          renderCalendar();
+        }, delayMs);
+      }
+    };
+    node.ondragleave = () => {
+      node.classList.remove("drag-hover");
+      clearWeekDragHoverTimer();
+    };
+    node.ondrop = (e) => {
+      e.preventDefault();
+      node.classList.remove("drag-hover");
+      clearWeekDragHoverTimer();
+      if (appState.draggingWorkoutId) {
+        jumpFn();
+        renderCalendar();
+      }
+    };
+  };
+
+  const prevBtn = document.getElementById("prevWeekBtn");
+  const nextBtn = document.getElementById("nextWeekBtn");
+  prevBtn.onclick = () => { appState.currentMonday = addDays(appState.currentMonday, -7); renderCalendar(); };
+  nextBtn.onclick = () => { appState.currentMonday = addDays(appState.currentMonday, 7); renderCalendar(); };
+  bindWeekJumpTarget(prevBtn, 450, () => { appState.currentMonday = addDays(appState.currentMonday, -7); });
+  bindWeekJumpTarget(nextBtn, 450, () => { appState.currentMonday = addDays(appState.currentMonday, 7); });
   el.querySelectorAll("[data-mon]").forEach((b) => {
     b.onclick = () => { appState.currentMonday = parseIsoDate(b.dataset.mon); renderCalendar(); };
+    bindWeekJumpTarget(b, 350, () => { appState.currentMonday = parseIsoDate(b.dataset.mon); });
   });
   el.querySelectorAll("[data-select-date]").forEach((row) => {
     row.onclick = (e) => {
@@ -984,17 +1046,19 @@ function renderCalendar() {
     };
   });
 
-  // Drag & Drop (move / swap)
+  // Drag & Drop (move / swap, including cross-week via ‹ / › or week pills)
   el.querySelectorAll("[draggable='true']").forEach((row) => {
     row.ondragstart = (e) => {
       appState.draggingWorkoutId = row.dataset.dragId;
       row.classList.add("dragging");
       e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", row.dataset.dragId);
     };
     row.ondragend = () => {
       appState.draggingWorkoutId = null;
+      clearWeekDragHoverTimer();
       row.classList.remove("dragging");
-      el.querySelectorAll(".drop-over").forEach((s) => s.classList.remove("drop-over"));
+      el.querySelectorAll(".drop-over,.drag-hover").forEach((s) => s.classList.remove("drop-over", "drag-hover"));
     };
   });
   el.querySelectorAll("[data-drop-date]").forEach((slot) => {
@@ -1006,8 +1070,9 @@ function renderCalendar() {
     slot.ondragleave = () => slot.classList.remove("drop-over");
     slot.ondrop = async (e) => {
       e.preventDefault();
+      clearWeekDragHoverTimer();
       slot.classList.remove("drop-over");
-      const wid = appState.draggingWorkoutId;
+      const wid = appState.draggingWorkoutId || e.dataTransfer.getData("text/plain");
       const targetDate = slot.dataset.dropDate;
       if (!wid || !targetDate) return;
       try {

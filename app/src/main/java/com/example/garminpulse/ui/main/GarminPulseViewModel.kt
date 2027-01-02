@@ -382,7 +382,13 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
 
     fun openActivityDetail(activity: GarminActivity?) {
         _state.update { it.copy(selectedActivityDetail = activity) }
-        if (activity != null && (activity.splits.isEmpty() || activity.timeSeries.heartRateBpm.isEmpty())) {
+        val needsEnrich = activity != null && (
+            activity.splits.isEmpty() ||
+                activity.timeSeries.heartRateBpm.isEmpty() ||
+                (activity.distanceMeters >= 200f && activity.gpsTrack.count { it.lat != 0.0 && it.lon != 0.0 } < 2) ||
+                (activity.weatherTempC == null && (activity.startLat != 0.0 || activity.gpsTrack.any { it.lat != 0.0 }))
+            )
+        if (needsEnrich && activity != null) {
             viewModelScope.launch {
                 val enriched = repository.enrichActivityIfNeeded(activity)
                 val updatedActs = repository.getActivities()

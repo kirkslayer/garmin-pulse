@@ -131,6 +131,10 @@ fun MainScreen(
                 onOpenActivity = { act ->
                     onItemClick(ActivityDetailNavKey(act.activityId))
                 },
+                onOpenPlannedWorkout = { dateStr ->
+                    vm.selectCalendarDate(dateStr)
+                    vm.selectTab(DashboardTab.AI_COACH)
+                },
                 onOpenHeroConfig = { vm.openHeroConfigDialog() },
                 onCloseHeroConfig = { vm.closeHeroConfigDialog() },
                 onSaveHeroConfig = { vm.updateHeroSectionConfig(it) },
@@ -584,16 +588,13 @@ private fun GarminTopHeaderBar(
                     maxLines = 1,
                 )
                 val syncTimeStr = state.todayHealth?.formatGarminSyncTime().orEmpty()
-                val deviceLabel = state.apiConfig.watchModel.trim()
-                    .ifBlank { state.activities.firstOrNull()?.deviceName?.trim().orEmpty() }
-                    .ifBlank { "Garmin" }
                 val hasGarminKey = state.apiConfig.personalApiKey.isNotBlank() || state.apiConfig.bearerToken.isNotBlank()
                 val hasPiSync = state.apiConfig.syncServerUrl.isNotBlank()
                 val hasData = state.healthHistory.isNotEmpty()
                 val subtitle = when {
-                    syncTimeStr.isNotBlank() -> "$deviceLabel • Stand $syncTimeStr"
+                    syncTimeStr.isNotBlank() -> "Stand $syncTimeStr"
                     hasData && hasPiSync && !hasGarminKey -> "Webserver-Sync • Stand ${state.todayHealth?.date.orEmpty()}"
-                    hasData -> "$deviceLabel • Synchronisiert"
+                    hasData -> "Synchronisiert"
                     hasGarminKey -> "Garmin Connect • Bereit zum Sync"
                     hasPiSync -> "Webserver-Sync • Bereit"
                     else -> "Nicht verbunden • Einrichtung in Einstellungen"

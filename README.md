@@ -5,6 +5,9 @@ Ein privates Android-Fitness-Dashboard (Jetpack Compose / Material 3) mit **Garm
 ## Features
 
 - **Gesundheit & Leistung:** Sync von Schlaf (inkl. Phasen), HRV, Ruhepuls, Body Battery, Stress und Aktivitäten direkt aus Garmin Connect – ausschließlich echte Messwerte ohne synthetische Kurven.
+- **Interaktive Streckenkarten & `.FIT`-Parser:** Lädt die echten `.FIT`-Aktivitätsdateien mit GPS-Tracks, 1-km-Splits, Zeitreihen und **Open-Meteo-Außentemperatur** (statt Handgelenks-Sensor). Karten mit wählbarer Farbcodierung (**Pace**, **GAP**, **HF**, **Kadenz**) via MapLibre (Android) und Leaflet (Web).
+- **Laufdynamik-Auswertung über die Zeit:** Longitudinaler Verlauf und Kurzfazit für Kadenz, Bodenkontaktzeit, Balance, vertikales Verhältnis, vertikale Bewegung und Schrittlänge (`30T / 90T / Alle`) inkl. Garmin-Zonenbändern und KI-Coach-Kontext.
+- **Wochenübergreifender Trainingskalender:** Einheiten per Drag & Drop über die Wochenränder (Android) bzw. Wochen-Buttons/Pillen (Web) in frühere oder spätere Wochen verschieben und tauschen.
 - **Trainingsbereitschaft & Akutlast:** 10-Tage-Akutlast-Gewichtung, Erholungsstatus und transparenter 6-Faktoren-Readiness-Überblick.
 - **Strukturierte Trainingspläne:** Wissenschaftlich aufgebaute Pläne für **Laufen**, **Rennrad** (HF mit −5 bpm Offset oder Wattmeter/FTP nach Coggan-Zonen) und **Krafttraining** (detaillierte Übungen mit Wiederholungs-Schleifenblöcken).
 - **Workout-Details & Tracking:**
@@ -21,7 +24,7 @@ Ein privates Android-Fitness-Dashboard (Jetpack Compose / Material 3) mit **Garm
 
 ## Download (APK)
 
-Fertig gebaute APKs findest du unter [GitHub Releases](https://github.com/kirkslayer/garmin-pulse/releases/latest) (aktuell `GarminPulse-v1.1.1-debug.apk`).
+Fertig gebaute APKs findest du unter [GitHub Releases](https://github.com/kirkslayer/garmin-pulse/releases/latest) (aktuell `GarminPulse-v1.1.2-debug.apk`).
 
 ## Voraussetzungen & Build
 

@@ -18,6 +18,25 @@ class GarminPulseRepository(private val context: Context) {
     private val apiClient = GarminPersonalApiClient()
     private val intervalsClient = IntervalsIcuClient()
     private val syncServerClient = SyncServerClient()
+    private val weatherClient = OpenMeteoWeatherClient()
+
+    private suspend fun enrichWeatherIfMissing(activity: GarminActivity): GarminActivity {
+        if (activity.weatherTempC != null) return activity
+        val firstGps = activity.gpsTrack.firstOrNull { it.lat != 0.0 && it.lon != 0.0 }
+        val lat = activity.startLat.takeIf { it != 0.0 } ?: firstGps?.lat ?: 0.0
+        val lon = activity.startLon.takeIf { it != 0.0 } ?: firstGps?.lon ?: 0.0
+        if (lat == 0.0 && lon == 0.0) return activity
+        val w = weatherClient.fetchActivityWeather(lat, lon, activity.startTimeLocal) ?: return activity
+        return activity.copy(
+            startLat = lat,
+            startLon = lon,
+            weatherTempC = w.tempC,
+            weatherApparentTempC = w.apparentTempC,
+            weatherWindKmh = w.windKmh,
+            weatherPrecipitationMm = w.precipitationMm,
+            weatherCode = w.weatherCode,
+        )
+    }
 
     fun getApiConfig(): ApiConnectionConfig {
         return ApiConnectionConfig(
@@ -30,7 +49,7 @@ class GarminPulseRepository(private val context: Context) {
             intervalsApiKey = prefs.getString("intervals_api_key", "") ?: "",
             syncServerUrl = prefs.getString("sync_server_url", "") ?: "",
             syncServerToken = prefs.getString("sync_server_token", "") ?: "",
-            watchModel = prefs.getString("watch_model", "") ?: "",
+            watchModel = "",
             lastSyncTimestamp = prefs.getLong("last_sync_ts", System.currentTimeMillis()),
         )
     }
@@ -46,7 +65,7 @@ class GarminPulseRepository(private val context: Context) {
             .putString("intervals_api_key", config.intervalsApiKey.trim())
             .putString("sync_server_url", config.syncServerUrl.trim())
             .putString("sync_server_token", config.syncServerToken.trim())
-            .putString("watch_model", config.watchModel)
+            .remove("watch_model")
             .putLong("last_sync_ts", config.lastSyncTimestamp)
             .apply()
     }
@@ -104,24 +123,51 @@ class GarminPulseRepository(private val context: Context) {
     fun getActivities(): List<GarminActivity> = db.getAllActivities()
 
     suspend fun enrichActivityIfNeeded(activity: GarminActivity): GarminActivity {
-        if (activity.splits.isNotEmpty() && activity.timeSeries.heartRateBpm.isNotEmpty()) {
-            return activity
+        val needsDetails = activity.splits.isEmpty() ||
+            activity.timeSeries.heartRateBpm.isEmpty() ||
+            (activity.distanceMeters >= 200f && activity.gpsTrack.count { it.lat != 0.0 && it.lon != 0.0 } < 2)
+        var updated = activity
+        if (needsDetails) {
+            val cfg = getApiConfig()
+            val isCycling = activity.sportType.uppercase().let { it.contains("CYCL") || it.contains("BIK") }
+            var token = cfg.bearerToken
+            var tokenExpiresAt = cfg.tokenExpiresAtMillis
+            val hasValidCached = token.isNotBlank() && tokenExpiresAt > (System.currentTimeMillis() + 60_000L)
+            if (!hasValidCached && cfg.personalApiKey.isNotBlank()) {
+                val refreshed = apiClient.exchangePersonalApiKeyForToken(cfg.personalApiKey).getOrNull()
+                if (refreshed != null) {
+                    token = refreshed.bearerToken
+                    tokenExpiresAt = refreshed.expiresAtMillis
+                    saveApiConfig(cfg.copy(bearerToken = token, tokenExpiresAtMillis = tokenExpiresAt))
+                }
+            }
+            if (token.isNotBlank()) {
+                var enrichment = apiClient.fetchActivityDetailsAndTimeSeries(token, activity.activityId, isCycling = isCycling)
+                if (enrichment.gpsTrack.isEmpty() && enrichment.splits.isEmpty() && enrichment.timeSeries.heartRateBpm.isEmpty() && cfg.personalApiKey.isNotBlank()) {
+                    val refreshed = apiClient.exchangePersonalApiKeyForToken(cfg.personalApiKey).getOrNull()
+                    if (refreshed != null && refreshed.bearerToken != token) {
+                        token = refreshed.bearerToken
+                        tokenExpiresAt = refreshed.expiresAtMillis
+                        saveApiConfig(cfg.copy(bearerToken = token, tokenExpiresAtMillis = tokenExpiresAt))
+                        enrichment = apiClient.fetchActivityDetailsAndTimeSeries(token, activity.activityId, isCycling = isCycling)
+                    }
+                }
+                if (enrichment.splits.isNotEmpty() || enrichment.gpsTrack.isNotEmpty() || enrichment.timeSeries.heartRateBpm.isNotEmpty()) {
+                    val firstGps = enrichment.gpsTrack.firstOrNull { it.lat != 0.0 && it.lon != 0.0 }
+                    updated = activity.copy(
+                        gpsTrack = enrichment.gpsTrack.ifEmpty { activity.gpsTrack },
+                        timeSeries = if (enrichment.timeSeries.heartRateBpm.isNotEmpty()) enrichment.timeSeries else activity.timeSeries,
+                        splits = enrichment.splits.ifEmpty { activity.splits },
+                        startLat = activity.startLat.takeIf { it != 0.0 } ?: firstGps?.lat ?: 0.0,
+                        startLon = activity.startLon.takeIf { it != 0.0 } ?: firstGps?.lon ?: 0.0,
+                    )
+                }
+            }
         }
-        val cfg = getApiConfig()
-        val token = cfg.bearerToken.ifBlank {
-            if (cfg.personalApiKey.isNotBlank()) {
-                apiClient.exchangePersonalApiKeyForToken(cfg.personalApiKey).getOrNull()?.bearerToken.orEmpty()
-            } else ""
+        updated = enrichWeatherIfMissing(updated)
+        if (updated != activity) {
+            db.upsertActivities(listOf(updated))
         }
-        if (token.isBlank()) return activity
-        val enrichment = apiClient.fetchActivityDetailsAndTimeSeries(token, activity.activityId)
-        if (enrichment.splits.isEmpty() && enrichment.gpsTrack.isEmpty()) return activity
-        val updated = activity.copy(
-            gpsTrack = enrichment.gpsTrack.ifEmpty { activity.gpsTrack },
-            timeSeries = enrichment.timeSeries,
-            splits = enrichment.splits.ifEmpty { activity.splits },
-        )
-        db.upsertActivities(listOf(updated))
         return updated
     }
 
@@ -509,9 +555,33 @@ class GarminPulseRepository(private val context: Context) {
         }
         val fetchedActivities = actRes.getOrNull().orEmpty()
 
-        // Combine freshly fetched activities with existing local activities so calculations never drop to 0
+        // Combine freshly fetched activities with existing local activities, preserving cached GPS/weather/splits
         val existingActivities = db.getAllActivities()
-        val allActivities = (fetchedActivities + existingActivities)
+        val existingById = existingActivities.associateBy { it.activityId }
+        var weatherBudget = 8
+        val mergedActivities = fetchedActivities.map { fresh ->
+            val ex = existingById[fresh.activityId]
+            var merged = if (ex != null) {
+                fresh.copy(
+                    gpsTrack = fresh.gpsTrack.ifEmpty { ex.gpsTrack },
+                    timeSeries = if (fresh.timeSeries.heartRateBpm.isNotEmpty()) fresh.timeSeries else ex.timeSeries,
+                    splits = fresh.splits.ifEmpty { ex.splits },
+                    startLat = fresh.startLat.takeIf { it != 0.0 } ?: ex.startLat,
+                    startLon = fresh.startLon.takeIf { it != 0.0 } ?: ex.startLon,
+                    weatherTempC = fresh.weatherTempC ?: ex.weatherTempC,
+                    weatherApparentTempC = fresh.weatherApparentTempC ?: ex.weatherApparentTempC,
+                    weatherWindKmh = fresh.weatherWindKmh ?: ex.weatherWindKmh,
+                    weatherPrecipitationMm = fresh.weatherPrecipitationMm ?: ex.weatherPrecipitationMm,
+                    weatherCode = fresh.weatherCode ?: ex.weatherCode,
+                )
+            } else fresh
+            if (merged.weatherTempC == null && weatherBudget > 0 && (merged.startLat != 0.0 || merged.gpsTrack.any { it.lat != 0.0 })) {
+                weatherBudget--
+                merged = enrichWeatherIfMissing(merged)
+            }
+            merged
+        }
+        val allActivities = (mergedActivities + existingActivities)
             .distinctBy { it.activityId }
             .sortedByDescending { it.date }
 
@@ -542,9 +612,9 @@ class GarminPulseRepository(private val context: Context) {
         var syncedHealthCount = 0
         var syncedActCount = 0
 
-        if (fetchedActivities.isNotEmpty()) {
-            db.upsertActivities(fetchedActivities)
-            syncedActCount = fetchedActivities.size
+        if (mergedActivities.isNotEmpty()) {
+            db.upsertActivities(mergedActivities)
+            syncedActCount = mergedActivities.size
         }
 
         healthRes.getOrNull()?.let { list ->
@@ -745,8 +815,30 @@ class GarminPulseRepository(private val context: Context) {
                     )
                 }
             }
+        var gpsBudget = 25
         val compactActivities = db.getAllActivities().take(60).map { act ->
-            act.copy(gpsTrack = emptyList(), timeSeries = ActivityTimeSeries())
+            val validGps = act.gpsTrack.filter { it.lat != 0.0 && it.lon != 0.0 }
+            val compactTrack = if (gpsBudget > 0 && validGps.size >= 2) {
+                gpsBudget--
+                val step = (validGps.size / 120).coerceAtLeast(1)
+                validGps
+                    .filterIndexed { i, _ -> i % step == 0 || i == validGps.lastIndex }
+                    .map { pt ->
+                        GpsPoint(
+                            x = pt.x,
+                            y = pt.y,
+                            lat = pt.lat,
+                            lon = pt.lon,
+                            paceSecKm = pt.paceSecKm,
+                            heartRate = pt.heartRate,
+                            elevation = pt.elevation,
+                            cadenceSpm = pt.cadenceSpm,
+                        )
+                    }
+            } else {
+                emptyList()
+            }
+            act.copy(gpsTrack = compactTrack, timeSeries = ActivityTimeSeries())
         }
         val briefings = getCachedDailyBriefings()
 
