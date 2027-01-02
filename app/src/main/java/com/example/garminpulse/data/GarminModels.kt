@@ -385,6 +385,7 @@ data class GarminActivity(
     val aerobicTrainingEffect: Float,
     val anaerobicTrainingEffect: Float,
     val trainingLoad: Int,
+    val recoveryTimeMinutes: Int = 0,
     val cardioLoadGoogle: Int = 0,
     val vo2MaxValue: Float = 0f,
     val isStructuredWatchWorkout: Boolean = false,

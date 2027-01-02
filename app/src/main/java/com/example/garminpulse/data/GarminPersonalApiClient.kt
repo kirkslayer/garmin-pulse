@@ -73,6 +73,7 @@ data class ActivityDetailsEnrichment(
     val gpsTrack: List<GpsPoint> = emptyList(),
     val timeSeries: ActivityTimeSeries = ActivityTimeSeries(),
     val splits: List<ActivitySplit> = emptyList(),
+    val recoveryTimeMinutes: Int = 0,
 )
 
 class GarminPersonalApiClient {
@@ -786,15 +787,18 @@ class GarminPersonalApiClient {
                 else -> 75
             }
 
-            // Realistic Firstbeat Recovery Time with HRV/sleep recovery-rate modulation
+            // Realistic Firstbeat Recovery Time with HRV/sleep/stress recovery-rate modulation
             var decayRate = when {
                 hrvStatusUpper == "LOW" || hrvStatusUpper == "POOR" -> 0.85f
                 hrvStatusUpper == "UNBALANCED" -> 0.95f
                 else -> 1.0f
             }
-            if (effSleep >= 80 && avgRecentStress <= 25.0) {
-                decayRate *= 1.08f
-            } else if (sleepHistAvg in 1.0..60.0) {
+            if (avgRecentStress >= 45.0) {
+                decayRate *= 0.88f
+            } else if (effSleep >= 80 && avgRecentStress <= 25.0) {
+                decayRate *= 1.06f
+            }
+            if (sleepHistAvg in 1.0..60.0) {
                 decayRate *= 0.92f
             }
 
@@ -805,22 +809,31 @@ class GarminPersonalApiClient {
                 val daysAgo = ChronoUnit.DAYS.between(actDate, dateObj)
                 if (daysAgo !in 0..5) continue
 
-                val initialHours: Float = when {
-                    act.aerobicTrainingEffect >= 5.0f || act.trainingLoad >= 250 -> 90f
-                    act.aerobicTrainingEffect >= 4.5f || act.trainingLoad >= 200 -> 72f
-                    act.aerobicTrainingEffect >= 4.0f || act.trainingLoad >= 150 -> 48f
-                    act.aerobicTrainingEffect >= 3.0f || act.trainingLoad >= 100 -> 30f
-                    act.aerobicTrainingEffect >= 2.0f || act.trainingLoad >= 50 -> 18f
-                    else -> (act.trainingLoad * 0.15f).coerceAtMost(10f)
+                val initialHours: Float = if (act.recoveryTimeMinutes > 0) {
+                    act.recoveryTimeMinutes / 60f
+                } else {
+                    when {
+                        act.aerobicTrainingEffect >= 5.0f || act.trainingLoad >= 250 -> 96f
+                        act.aerobicTrainingEffect >= 4.5f || act.trainingLoad >= 200 -> 80f
+                        act.aerobicTrainingEffect >= 4.0f || act.trainingLoad >= 145 -> 60f
+                        act.aerobicTrainingEffect >= 3.0f || act.trainingLoad >= 100 -> 36f
+                        act.aerobicTrainingEffect >= 2.0f || act.trainingLoad >= 50 -> 20f
+                        else -> (act.trainingLoad * 0.18f).coerceAtMost(12f)
+                    }
                 }
 
-                val actDateTime = runCatching {
+                val actEndDateTime = runCatching {
                     LocalDateTime.parse(act.startTimeLocal.replace(" ", "T"))
+                        .plusSeconds(act.durationSeconds.toLong().coerceAtLeast(0L))
                 }.getOrNull()
 
                 val elapsedHours = when {
-                    actDateTime != null && isToday -> {
-                        val hrs = ChronoUnit.MINUTES.between(actDateTime, LocalDateTime.now()) / 60f
+                    actEndDateTime != null && isToday -> {
+                        val hrs = ChronoUnit.MINUTES.between(actEndDateTime, LocalDateTime.now()) / 60f
+                        hrs.coerceAtLeast(0f)
+                    }
+                    actEndDateTime != null -> {
+                        val hrs = ChronoUnit.MINUTES.between(actEndDateTime, dateObj.atTime(12, 0)) / 60f
                         hrs.coerceAtLeast(0f)
                     }
                     daysAgo == 0L -> 4f
@@ -858,30 +871,23 @@ class GarminPersonalApiClient {
 
             val acwr = if (finalChronic > 0) finalAcute.toFloat() / finalChronic.toFloat() else 1.0f
             val acuteLoadFactorPct = when {
-                acwr > 1.5f -> 25
-                acwr > 1.3f -> 55
-                acwr in 0.8f..1.3f -> 90
-                else -> 75
+                acwr > 1.8f -> 25
+                acwr > 1.5f -> 55
+                acwr in 0.8f..1.5f -> 90
+                else -> 80
             }
 
-            // Calibrated Firstbeat-style Training Readiness Score (model estimate from official Garmin metrics)
-            val rawReadiness = (
-                recoveryFactorPct * 0.34f +
-                    hrvFactorPct * 0.24f +
-                    effSleep * 0.18f +
-                    acuteLoadFactorPct * 0.10f +
-                    sleepHistFactorPct * 0.07f +
-                    stressHistFactorPct * 0.07f
-                ).roundToInt()
-
-            val finalReadiness = when {
-                recoveryHours >= 60 -> rawReadiness.coerceIn(1, 15)
-                recoveryHours >= 48 -> rawReadiness.coerceIn(10, 28)
-                recoveryHours >= 24 && (hrvStatusUpper == "UNBALANCED" || hrvStatusUpper == "LOW" || hrvStatusUpper == "POOR") ->
-                    rawReadiness.coerceIn(25, 48)
-                hrvStatusUpper == "LOW" || hrvStatusUpper == "POOR" -> rawReadiness.coerceAtMost(50)
-                else -> rawReadiness.coerceIn(1, 100)
-            }
+            // Calibrated Firstbeat-style Training Readiness Score with non-linear Recovery Time ceiling
+            val finalReadiness = computeFirstbeatReadiness(
+                recoveryHours = recoveryHours,
+                recoveryFactorPct = recoveryFactorPct,
+                hrvFactorPct = hrvFactorPct,
+                effSleep = effSleep,
+                acuteLoadFactorPct = acuteLoadFactorPct,
+                sleepHistFactorPct = sleepHistFactorPct,
+                stressHistFactorPct = stressHistFactorPct,
+                hrvStatusUpper = hrvStatusUpper,
+            )
 
             val finalVo2 = dailyVo2Map[s.date] ?: 0f
             val finalSingleRunVo2 = dailySingleRunVo2Map[s.date] ?: 0f
@@ -1965,24 +1971,33 @@ class GarminPersonalApiClient {
             val daysAgo = ChronoUnit.DAYS.between(actDate, dateObj)
             if (daysAgo !in 0..4) continue // Recovery from any workout completes within 96 hours
 
-            // Firstbeat initial recovery hours assigned to workout (up to 96h for TE 5.0 Overreaching):
-            val initialHours: Float = when {
-                act.aerobicTrainingEffect >= 5.0f || act.trainingLoad >= 250 -> 90f
-                act.aerobicTrainingEffect >= 4.5f || act.trainingLoad >= 200 -> 72f
-                act.aerobicTrainingEffect >= 4.0f || act.trainingLoad >= 150 -> 48f
-                act.aerobicTrainingEffect >= 3.0f || act.trainingLoad >= 100 -> 30f
-                act.aerobicTrainingEffect >= 2.0f || act.trainingLoad >= 50 -> 18f
-                else -> (act.trainingLoad * 0.15f).coerceAtMost(10f)
+            // Firstbeat initial recovery hours: prefer official watch recovery_time from FIT msg 140 field 9
+            val initialHours: Float = if (act.recoveryTimeMinutes > 0) {
+                act.recoveryTimeMinutes / 60f
+            } else {
+                when {
+                    act.aerobicTrainingEffect >= 5.0f || act.trainingLoad >= 250 -> 96f
+                    act.aerobicTrainingEffect >= 4.5f || act.trainingLoad >= 200 -> 80f
+                    act.aerobicTrainingEffect >= 4.0f || act.trainingLoad >= 145 -> 60f
+                    act.aerobicTrainingEffect >= 3.0f || act.trainingLoad >= 100 -> 36f
+                    act.aerobicTrainingEffect >= 2.0f || act.trainingLoad >= 50 -> 20f
+                    else -> (act.trainingLoad * 0.18f).coerceAtMost(12f)
+                }
             }
 
             // Elapsed time from activity completion to evaluation time
-            val actDateTime = runCatching {
+            val actEndDateTime = runCatching {
                 LocalDateTime.parse(act.startTimeLocal.replace(" ", "T"))
+                    .plusSeconds(act.durationSeconds.toLong().coerceAtLeast(0L))
             }.getOrNull()
 
             val elapsedHours = when {
-                actDateTime != null && !isHistoricalStartOfDay && dateObj == LocalDate.now() -> {
-                    val hrs = ChronoUnit.MINUTES.between(actDateTime, LocalDateTime.now()) / 60f
+                actEndDateTime != null && !isHistoricalStartOfDay && dateObj == LocalDate.now() -> {
+                    val hrs = ChronoUnit.MINUTES.between(actEndDateTime, LocalDateTime.now()) / 60f
+                    hrs.coerceAtLeast(0f)
+                }
+                actEndDateTime != null -> {
+                    val hrs = ChronoUnit.MINUTES.between(actEndDateTime, dateObj.atTime(12, 0)) / 60f
                     hrs.coerceAtLeast(0f)
                 }
                 daysAgo == 0L -> if (isHistoricalStartOfDay) 0f else 4f
@@ -1992,7 +2007,6 @@ class GarminPersonalApiClient {
                 else -> 90f
             }
 
-            // Recovery countdown ticks down 1 hour per real elapsed hour
             val decayRate = 1.0f
 
             val rem = (initialHours - (elapsedHours * decayRate)).coerceAtLeast(0f)
@@ -2062,13 +2076,13 @@ class GarminPersonalApiClient {
             else -> computedChronicLoad
         }
 
-        // Factor 3: Acute Load / ACWR component (0-100)
+        // Factor 3: Acute Load / ACWR component (0-100) — Garmin Connect optimal corridor 0.80–1.50
         val acwr = if (finalChronicLoad > 0) finalAcuteLoad.toFloat() / finalChronicLoad.toFloat() else 1.0f
         val acuteLoadFactorPct = acuteDto?.int("acwrPercent") ?: when {
-            acwr > 1.5f -> 25
-            acwr > 1.3f -> 50
-            acwr in 0.8f..1.3f -> 90
-            else -> 75
+            acwr > 1.8f -> 25
+            acwr > 1.5f -> 55
+            acwr in 0.8f..1.5f -> 90
+            else -> 80
         }
 
         // Factor 4: Sleep History component (0-100)
@@ -2083,23 +2097,17 @@ class GarminPersonalApiClient {
             else -> (37 - ((avgStressInt - 60) * 0.6f)).roundToInt().coerceIn(15, 37)
         }
 
-        // Garmin Firstbeat Training Readiness computation (used only as fallback when official score is absent):
-        val rawReadiness = (
-            recoveryFactorPct * 0.34f +
-                hrvFactorPct * 0.24f +
-                effSleep * 0.18f +
-                acuteLoadFactorPct * 0.10f +
-                sleepHistFactorPct * 0.07f +
-                stressHistFactorPct * 0.07f
-            ).roundToInt()
-        val computedReadiness = when {
-            recoveryHours >= 60 -> rawReadiness.coerceIn(1, 15)
-            recoveryHours >= 48 -> rawReadiness.coerceIn(10, 28)
-            recoveryHours >= 24 && (hrvStatusUpper == "UNBALANCED" || hrvStatusUpper == "LOW" || hrvStatusUpper == "POOR") ->
-                rawReadiness.coerceIn(25, 48)
-            hrvStatusUpper == "LOW" || hrvStatusUpper == "POOR" -> rawReadiness.coerceAtMost(50)
-            else -> rawReadiness.coerceIn(1, 100)
-        }
+        // Garmin Firstbeat Training Readiness computation with non-linear Recovery Time ceiling
+        val computedReadiness = computeFirstbeatReadiness(
+            recoveryHours = recoveryHours,
+            recoveryFactorPct = recoveryFactorPct,
+            hrvFactorPct = hrvFactorPct,
+            effSleep = effSleep,
+            acuteLoadFactorPct = acuteLoadFactorPct,
+            sleepHistFactorPct = sleepHistFactorPct,
+            stressHistFactorPct = stressHistFactorPct,
+            hrvStatusUpper = hrvStatusUpper,
+        )
 
         // Prefer official Garmin readiness if supplied by endpoint, otherwise use the Firstbeat computed value
         val officialReadiness = readinessObj?.int("score")
@@ -2435,6 +2443,7 @@ class GarminPersonalApiClient {
             aerobicTrainingEffect = aeroTe,
             anaerobicTrainingEffect = anaeroTe,
             trainingLoad = load,
+            recoveryTimeMinutes = enrichment.recoveryTimeMinutes,
             cardioLoadGoogle = computeGoogleCardioLoad(
                 durationSeconds = durationSec,
                 avgHeartRate = avgHr,
@@ -2462,6 +2471,52 @@ class GarminPersonalApiClient {
                 ?: enrichment.gpsTrack.firstOrNull { it.lat != 0.0 && it.lon != 0.0 }?.lon
                 ?: 0.0,
         )
+    }
+
+    private fun computeFirstbeatReadiness(
+        recoveryHours: Int,
+        recoveryFactorPct: Int,
+        hrvFactorPct: Int,
+        effSleep: Int,
+        acuteLoadFactorPct: Int,
+        sleepHistFactorPct: Int,
+        stressHistFactorPct: Int,
+        hrvStatusUpper: String,
+    ): Int {
+        val rawAdditive = (
+            recoveryFactorPct * 0.34f +
+                hrvFactorPct * 0.24f +
+                effSleep * 0.18f +
+                acuteLoadFactorPct * 0.10f +
+                sleepHistFactorPct * 0.07f +
+                stressHistFactorPct * 0.07f
+            ).roundToInt()
+
+        val h = recoveryHours.coerceAtLeast(0).toFloat()
+        val recoveryCeiling = when {
+            h <= 0f -> 100f
+            h <= 12f -> 100f - (h / 12f) * 16f
+            h <= 24f -> 84f - ((h - 12f) / 12f) * 22f
+            h <= 36f -> 62f - ((h - 24f) / 12f) * 24f
+            h <= 48f -> 38f - ((h - 36f) / 12f) * 16f
+            h <= 60f -> 22f - ((h - 48f) / 12f) * 10f
+            h <= 72f -> 12f - ((h - 60f) / 12f) * 7f
+            else -> 5f
+        }
+        val otherScore = (
+            hrvFactorPct * 0.36f +
+                effSleep * 0.27f +
+                acuteLoadFactorPct * 0.15f +
+                sleepHistFactorPct * 0.11f +
+                stressHistFactorPct * 0.11f
+            ).coerceIn(0f, 100f)
+        val recoveryGuided = (recoveryCeiling * (0.55f + 0.45f * (otherScore / 100f))).roundToInt()
+
+        val combined = minOf(rawAdditive, recoveryGuided)
+        return when {
+            hrvStatusUpper == "LOW" || hrvStatusUpper == "POOR" -> combined.coerceAtMost(50)
+            else -> combined
+        }.coerceIn(1, 100)
     }
 
     private fun JsonObject.int(key: String): Int? =

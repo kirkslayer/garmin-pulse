@@ -1,75 +1,75 @@
-# API-Keys einrichten – GarminPulse
+# API Key Setup Guide – GarminPulse
 
-Diese Anleitung erklärt, wie jede:r Nutzer:in die eigenen API-Zugangsdaten für **GarminPulse** besorgt und in der App einträgt.
+This guide explains how to obtain and configure your own API credentials for **GarminPulse**.
 
 ---
 
-## Überblick
+## Overview
 
-| Dienst | Zweck | Pflicht? |
+| Service | Purpose | Required? |
 | :--- | :--- | :--- |
-| **Garmin Personal API Key** | Lädt Gesundheitsdaten (Schlaf, HRV, Body Battery, Stress) & Aktivitäten direkt aus Garmin Connect | **Ja** (für echte Daten) |
-| **Google Gemini API Key** | Aktiviert den KI-Coach-Chat und KI-Tagesrückblicke | Optional (Kostenloses Kontingent verfügbar) |
-| **Intervals.icu (Athleten-ID & API Key)** | Sendet geplante Trainings direkt in deinen Garmin-Connect-Kalender & auf die Uhr | Optional (Alternativ ist `.FIT`-Export möglich) |
+| **Garmin Personal API Key** | Fetches health metrics (sleep, HRV, Body Battery, stress) and activities directly from Garmin Connect | **Yes** (for real data) |
+| **Google Gemini API Key** | Enables the AI Coach chat, flexible rescheduling, and daily briefings | Optional (free tier available) |
+| **Intervals.icu (Athlete ID & API Key)** | Pushes planned workouts directly to your Garmin Connect calendar, watch, and MyWhoosh | Optional (`.FIT` export is available as an alternative) |
 
 ---
 
 ## 1. Garmin Personal API Key (`GCDC_...`)
 
-Garmin bietet einen offiziellen, nur-lesenden **Personal API Key** direkt in den Kontoeinstellungen an.
+Garmin provides an official, read-only **Personal API Key** directly in your account settings.
 
-1. Öffne [https://connect.garmin.com](https://connect.garmin.com) im Browser und melde dich mit deinem Garmin-Konto an.
-2. Klicke oben rechts auf dein **Profilbild** → **Kontoeinstellungen** (*Account Settings*).
-3. Wähle den Punkt **Personal API Key** (bzw. *API-Schlüssel*).
-4. Klicke auf **Schlüssel erstellen** (*Create Key*).
-5. Akzeptiere die Nutzungsbedingungen und wähle eine **Gültigkeitsdauer** (z. B. 30 Tage bis 1 Jahr).
-6. **Wichtig:** Kopiere den generierten Schlüssel (beginnt mit `GCDC_...`) sofort! Er wird aus Sicherheitsgründen nur **einmalig** vollständig angezeigt.
+1. Open [https://connect.garmin.com](https://connect.garmin.com) in your browser and sign in to your Garmin account.
+2. Click your **profile picture** in the top right → **Account Settings**.
+3. Select **Personal API Key**.
+4. Click **Create Key**.
+5. Accept the terms and choose an **expiration period** (e.g., 30 days to 1 year).
+6. **Important:** Copy the generated key (starts with `GCDC_...`) immediately — for security reasons, it is only shown in full **once**.
 
-**Hinweise:**
-- Der Schlüssel hat **ausschließlich Lesezugriff** auf deine eigenen Daten.
-- Wenn der Schlüssel abläuft, erstelle einfach einen neuen und ersetze ihn in den App-Einstellungen.
-
----
-
-## 2. Google Gemini API Key (für KI-Coach)
-
-1. Öffne [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) und melde dich mit einem Google-Konto an.
-2. Klicke auf **API-Schlüssel erstellen** (*Create API key*).
-3. Kopiere den angezeigten Schlüssel (beginnt mit `AIza...`).
-4. In GarminPulse kannst du nach dem Eintragen des Keys in den Einstellungen auf **Modelle laden** tippen und das gewünschte Gemini-Modell bequem per Dropdown auswählen.
-
-**Hinweis:** Für den normalen privaten Gebrauch reicht in der Regel das kostenlose Kontingent von Google AI Studio aus.
+**Notes:**
+- The key grants **read-only access** to your own data.
+- When the key expires, simply create a new one and replace it in the app settings.
 
 ---
 
-## 3. Intervals.icu (Athleten-ID & API Key – für direkten Uhr-Sync)
+## 2. Google Gemini API Key (for AI Coach)
 
-Damit geplante Trainings ohne manuelles Kopieren von `.FIT`-Dateien automatisch auf deiner Garmin-Uhr landen, nutzt die App den kostenlosen Sync über Intervals.icu.
+1. Open [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) and sign in with a Google account.
+2. Click **Create API key**.
+3. Copy the displayed key (starts with `AIza...`).
+4. After entering the key in GarminPulse settings, tap **Load Models** (*Modelle laden*) and choose your preferred Gemini model from the dropdown.
 
-1. Erstelle ein Konto unter [https://intervals.icu](https://intervals.icu) (oder melde dich an).
-2. Öffne **Einstellungen** (*Settings*).
-3. Verknüpfe im Bereich **Garmin Connect** dein Garmin-Konto und aktiviere unbedingt die Option **„Geplante Trainings hochladen“** (*Upload planned workouts*).
-4. Scrolle ganz nach unten zum Bereich **Developer Settings**.
-5. Notiere dir dort zwei Werte:
-   - **Athleten-ID** (Format: `i123456`)
-   - **API Key** (Button *API Key anzeigen / erstellen*)
+**Note:** For normal personal use, the free tier of Google AI Studio is typically sufficient.
 
 ---
 
-## 4. Keys in der App eintragen
+## 3. Intervals.icu (Athlete ID & API Key – for Direct Watch Sync)
 
-1. Öffne GarminPulse.
-2. Tippe oben rechts auf das **Zahnrad-Icon** (*Einstellungen*).
-3. Trage deine Werte in die entsprechenden Abschnitte ein:
+To send planned workouts directly to your Garmin watch without manually copying `.FIT` files, GarminPulse uses free synchronization via Intervals.icu.
+
+1. Create an account at [https://intervals.icu](https://intervals.icu) (or sign in).
+2. Open **Settings**.
+3. In the **Garmin Connect** section, connect your Garmin account and make sure to enable **Upload planned workouts**.
+4. Scroll to the bottom to **Developer Settings**.
+5. Note down two values:
+   - **Athlete ID** (format: `i123456`)
+   - **API Key** (click *Show / Create API Key*)
+
+---
+
+## 4. Enter Your Keys in the App
+
+1. Open GarminPulse.
+2. Tap the **gear icon** in the top right (*Einstellungen*).
+3. Enter your credentials in the corresponding sections:
    - **Garmin Connect Personal API Key** → `GCDC_...`
-   - **Google Gemini KI-Coach** → API Key & Modell per Dropdown
-   - **Intervals.icu Uhr-Sync** → Athleten-ID (`i...`) & API Key
-4. Tippe auf **Speichern & Sync**, um die Verbindung zu prüfen und die ersten Daten abzurufen.
+   - **Google Gemini KI-Coach** → API Key & model dropdown
+   - **Intervals.icu Uhr-Sync** → Athlete ID (`i...`) & API Key
+4. Tap **Speichern & Sync** (Save & Sync) to verify the connection and fetch your initial data.
 
 ---
 
-## Datenschutz & Sicherheit
+## Privacy & Security
 
-- Alle API-Keys und Zugangsdaten werden **ausschließlich lokal auf dem Gerät** in Android `SharedPreferences` gespeichert.
-- Im Repository sind keine persönlichen API-Keys oder Nutzerdaten enthalten.
-- Teile niemals deine eigenen Schlüssel (`GCDC_...`, `AIza...`, Intervals.icu API Key) öffentlich oder in Screenshots.
+- All API keys and credentials are stored **exclusively locally on your device** in Android `SharedPreferences`.
+- This repository contains no personal API keys or user data.
+- Never share your personal keys (`GCDC_...`, `AIza...`, Intervals.icu API Key) publicly or in screenshots.

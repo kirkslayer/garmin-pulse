@@ -584,3 +584,119 @@ class SyncStorage:
             state["cyclingFtpWatts"] = max(100, min(500, int(ftp_watts)))
 
         return self._mutate_plan(mutate)
+
+    def apply_coach_calendar_actions(
+        self,
+        moves: list[dict[str, str]],
+        rest_days: list[str],
+        workouts: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any], dict[str, int]]:
+        counts = {"moved": 0, "restDays": 0, "added": 0}
+
+        def mutate(state: dict[str, Any]) -> None:
+            hs = state.get("healthSnapshot") or {}
+            floors = hs.get("hrZoneFloors") or [111, 133, 151, 159, 163]
+            max_hr = int(hs.get("maxHrConfigured") or 187)
+            plan_id = (state.get("activeTrainingPlan") or {}).get("id")
+            planned = list(state.get("plannedWorkouts") or [])
+            rest_set = set(state.get("restDays") or [])
+
+            # 1. Moves
+            for mv in moves:
+                src_d = str(mv.get("fromDate") or "").strip()
+                dst_d = str(mv.get("toDate") or "").strip()
+                if not src_d or not dst_d or src_d == dst_d:
+                    continue
+                moved_any = False
+                for item in planned:
+                    if item.get("scheduledDate") == src_d and not item.get("isCompleted"):
+                        item["scheduledDate"] = dst_d
+                        if isinstance(item.get("workout"), dict):
+                            item["workout"]["targetDate"] = dst_d
+                        counts["moved"] += 1
+                        moved_any = True
+                if moved_any:
+                    rest_set.discard(dst_d)
+
+            # 2. Rest days
+            seen_rest: list[str] = []
+            for d in rest_days:
+                ds = str(d or "").strip()
+                if len(ds) == 10 and ds not in seen_rest:
+                    seen_rest.append(ds)
+                    planned = [p for p in planned if not (p.get("scheduledDate") == ds and not p.get("isCompleted"))]
+                    rest_set.add(ds)
+                    counts["restDays"] += 1
+
+            # 3. New / replacement workouts
+            new_items: list[dict[str, Any]] = []
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+            for w_raw in workouts:
+                if not isinstance(w_raw, dict):
+                    continue
+                raw_steps = w_raw.get("steps") or []
+                if not raw_steps:
+                    continue
+                target_date = str(w_raw.get("targetDate") or "").strip()
+                if len(target_date) != 10:
+                    target_date = datetime.now().strftime("%Y-%m-%d")
+                sport = str(w_raw.get("sportType") or "RUNNING").upper()
+                norm_steps = []
+                for idx, st in enumerate(raw_steps):
+                    if not isinstance(st, dict):
+                        continue
+                    z = max(1, min(5, int(st.get("targetHrZone") or 2)))
+                    lo, hi = _hr_range(z, floors, max_hr)
+                    raw_phase = str(st.get("phase") or ("WARMUP" if idx == 0 else ("COOLDOWN" if idx == len(raw_steps) - 1 else "INTERVAL"))).upper()
+                    norm_phase = "INTERVAL" if raw_phase in ("WORK", "ACTIVE") else raw_phase
+                    norm_steps.append({
+                        "stepOrder": int(st.get("stepOrder") or (idx + 1)),
+                        "phase": norm_phase,
+                        "title": str(st.get("title") or f"Schritt {idx + 1}"),
+                        "durationSeconds": max(10, int(st.get("durationSeconds") or 300)),
+                        "targetHrZone": z,
+                        "targetHrBpmMin": int(st.get("targetHrBpmMin") or lo),
+                        "targetHrBpmMax": int(st.get("targetHrBpmMax") or hi),
+                        "targetPaceOrPower": str(st.get("targetPaceOrPower") or ""),
+                        "notes": str(st.get("notes") or ""),
+                        "waitForLapPress": bool(st.get("waitForLapPress", False)),
+                    })
+                wid = f"coach-{uuid.uuid4().hex[:8]}"
+                workout_obj = {
+                    "id": wid,
+                    "createdAt": now_str,
+                    "targetDate": target_date,
+                    "title": str(w_raw.get("title") or "Coach Workout"),
+                    "sportType": sport,
+                    "focusCategory": str(w_raw.get("focusCategory") or "Coach Training")[:25],
+                    "coachReasoning": str(w_raw.get("coachReasoning") or "Vom KI-Coach eingeplant."),
+                    "estimatedTrainingLoad": int(w_raw.get("estimatedTrainingLoad") or 40),
+                    "estimatedDurationMinutes": int(w_raw.get("estimatedDurationMinutes") or max(10, sum(s["durationSeconds"] for s in norm_steps) // 60)),
+                    "steps": norm_steps,
+                    "syncedToWatch": False,
+                }
+                new_items.append({
+                    "id": f"planned-{wid}",
+                    "scheduledDate": target_date,
+                    "workout": workout_obj,
+                    "isCompleted": False,
+                    "planId": plan_id,
+                    "isRaceDay": False,
+                })
+                rest_set.discard(target_date)
+
+            if new_items:
+                incoming_ds = {(x["scheduledDate"], x["workout"]["sportType"].upper()) for x in new_items}
+                planned = [
+                    p for p in planned
+                    if (p.get("scheduledDate"), str((p.get("workout") or {}).get("sportType") or "").upper()) not in incoming_ds
+                ]
+                planned.extend(new_items)
+                counts["added"] = len(new_items)
+
+            planned.sort(key=lambda x: (x.get("scheduledDate", ""), (x.get("workout") or {}).get("sportType", "")))
+            state["plannedWorkouts"] = planned
+            state["restDays"] = sorted(rest_set)
+
+        saved = self._mutate_plan(mutate)
+        return saved, counts

@@ -24,9 +24,16 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 
+data class CoachWorkoutMove(
+    val fromDate: String,
+    val toDate: String,
+)
+
 data class GeminiChatResult(
     val displayText: String,
     val structuredWorkouts: List<StructuredWorkout> = emptyList(),
+    val restDaysToSet: List<String> = emptyList(),
+    val workoutMoves: List<CoachWorkoutMove> = emptyList(),
 ) {
     val structuredWorkout: StructuredWorkout? get() = structuredWorkouts.firstOrNull()
 }
@@ -101,7 +108,7 @@ object GeminiCoachClient {
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 25000
-                readTimeout = 60000
+                readTimeout = 90000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("Accept", "application/json")
@@ -131,7 +138,7 @@ object GeminiCoachClient {
                 })
                 put("generationConfig", buildJsonObject {
                     put("temperature", JsonPrimitive(0.7))
-                    put("maxOutputTokens", JsonPrimitive(4096))
+                    put("maxOutputTokens", JsonPrimitive(16384))
                 })
             }
 
@@ -603,7 +610,7 @@ object GeminiCoachClient {
             ✦ STRUKTURIERTE WORKOUT-ERSTELLUNG (EINZEL ODER WOCHENPLAN/BATCH):
             Wenn der Nutzer nach einem Training/Workout/Intervallen fragt, eine kommende Woche plant oder mehrere Einheiten möchte:
             1. Erkläre im Chat-Text sympathisch und professionell die Einheit(en) und warum sie so gewählt wurden.
-            2. Hänge am Ende deiner Antwort IMMER einen validen JSON-Codeblock an!
+            2. Hänge am Ende deiner Antwort IMMER einen validen JSON-Codeblock an! Gib das JSON **kompakt (einzeilig bzw. ohne unnötige Einrückung)** aus, damit auch mehrwöchige Pläne vollständig bleiben und niemals abgeschnitten werden.
             Einzeleinheit:
             ```json
             {
@@ -658,7 +665,20 @@ object GeminiCoachClient {
             - Bei Bergintervallen / Hügelsprints setze bei jedem Schritt direkt VOR einem Bergaufsprint (Warmup oder Zurücktraben) zwingend `"waitForLapPress": true`, damit man auf der Uhr erst unten am Hügel mit Back/Lap startet.
             - Bei Kraftraining (`"sportType": "STRENGTH_TRAINING"`): Gib NIEMALS nur einen Sammel-Schritt aus, sondern liste die einzelnen Übungen pro Runde wiederholt auf (damit die App sie automatisch als Schleifenblock darstellt), mit konkreter Wiederholungs-/Haltezahl in `targetPaceOrPower` (z. B. `"10 Wdh./Seite"`, `"30–40s / Seite"`, `"60s Pause"`), Rundenpausen (`"phase": "RECOVERY"`, nach der letzten Runde weglassen) und präzisen Ausführungs-/Technikhinweisen in `notes`.
 
-            Wenn der Nutzer KEIN Training anfordert (sondern nur allgemeine Fragen zu Schlaf, HRV, Ernährung etc. stellt), füge KEINEN JSON-Block an.
+            ✦ FLEXIBLE UMPLANUNG BEI KRANKHEIT, PAUSE ODER ZEITMANGEL:
+            Wenn der Nutzer meldet, dass er krank ist, sich nicht gut fühlt, Fieber/Schmerzen hat, eine Pause braucht oder Termine verschieben muss:
+            - **Neck-Check / Fieber-Regel:** Bei Fieber, Gliederschmerzen oder Symptomen unterhalb des Halses → strikte Pause via `"restDays"` setzen und anschließend 2–4 sanfte Wiedereinstiegs-Einheiten (nur Z1–Z2, 20–35 Min., KEINE Z4/Z5-Intervalle!) per `"workouts"` einplanen.
+            - Kombiniere `"restDays"`, `"moves"` und `"workouts"` in EINEM einzigen JSON-Codeblock (ausschließlich exakte `YYYY-MM-DD`-Daten aus der 14-Tage-Kalendertabelle!).
+            - STRIKTE REGEL: Behaupte im Chat-Text NIEMALS, du hättest Einheiten gestrichen, Ruhetage eingetragen oder verschoben, ohne diesen JSON-Block tatsächlich auszugeben!
+            ```json
+            {
+              "restDays": ["YYYY-MM-DD"],
+              "moves": [{ "fromDate": "YYYY-MM-DD", "toDate": "YYYY-MM-DD" }],
+              "workouts": [ ... ]
+            }
+            ```
+
+            Wenn der Nutzer KEINE Trainings-/Kalenderänderung anfordert (sondern nur allgemeine Fragen zu Schlaf, HRV, Ernährung etc. stellt), füge KEINEN JSON-Block an.
             
             ANWEISUNGEN FÜR DEINE ANTWORT:
             1. Antworte immer auf Deutsch, direkt, locker-menschlich (Du-Ton auf Augenhöhe) und auf den Punkt – ohne steife Förmlichkeit oder Floskeln.
@@ -668,6 +688,45 @@ object GeminiCoachClient {
         """.trimIndent()
     }
 
+    private fun hasCoachCalendarActionKeys(text: String): Boolean =
+        text.contains("\"steps\"") ||
+            text.contains("\"workouts\"") ||
+            text.contains("\"restDays\"") ||
+            text.contains("\"moves\"")
+
+    private fun parseCoachActions(
+        rawJson: String,
+        floors: List<Int> = listOf(111, 133, 151, 159, 163),
+        maxHr: Int = 187,
+        userPrompt: String = "",
+        todayDateStr: String = "",
+    ): Triple<List<StructuredWorkout>, List<String>, List<CoachWorkoutMove>> {
+        val workouts = parseStructuredWorkouts(rawJson, floors, maxHr, userPrompt, todayDateStr)
+        val rootObj = runCatching { json.parseToJsonElement(rawJson).jsonObject }.getOrNull()
+        val restDays = rootObj?.get("restDays")?.let { elem ->
+            runCatching {
+                elem.jsonArray.mapNotNull { item ->
+                    item.jsonPrimitive.content.trim().takeIf {
+                        it.length == 10 && runCatching { LocalDate.parse(it) }.isSuccess
+                    }
+                }.distinct()
+            }.getOrDefault(emptyList())
+        }.orEmpty()
+        val moves = rootObj?.get("moves")?.let { elem ->
+            runCatching {
+                elem.jsonArray.mapNotNull { item ->
+                    val o = item.jsonObject
+                    val from = o["fromDate"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val to = o["toDate"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val validFrom = from.length == 10 && runCatching { LocalDate.parse(from) }.isSuccess
+                    val validTo = to.length == 10 && runCatching { LocalDate.parse(to) }.isSuccess
+                    if (validFrom && validTo && from != to) CoachWorkoutMove(from, to) else null
+                }
+            }.getOrDefault(emptyList())
+        }.orEmpty()
+        return Triple(workouts, restDays, moves)
+    }
+
     private fun extractWorkoutAndText(
         rawText: String,
         floors: List<Int> = listOf(111, 133, 151, 159, 163),
@@ -675,44 +734,75 @@ object GeminiCoachClient {
         userPrompt: String = "",
         todayDateStr: String = "",
     ): GeminiChatResult {
-        // 1. Look for ```json ... ``` or ``` ... ``` containing code block
+        val fallbackNotice = "\n\n⚠️ *Die Kalender-Daten konnten leider nicht vollständig verarbeitet werden – bitte frag kurz z. B. wochenweise nach, dann trage ich alle Einheiten ein.*"
+
+        // 1. Look for closed ```json ... ``` or ``` ... ``` containing code block
         val codeFenceRegex = Regex("```(?:json)?\\s*([\\s\\S]*?)\\s*```", RegexOption.IGNORE_CASE)
         for (match in codeFenceRegex.findAll(rawText)) {
             val blockContent = match.groupValues[1].trim()
-            if (blockContent.startsWith("{") && (blockContent.contains("\"steps\"") || blockContent.contains("\"workouts\""))) {
-                val workouts = parseStructuredWorkouts(blockContent, floors, maxHr, userPrompt, todayDateStr)
-                if (workouts.isNotEmpty()) {
-                    val cleanText = rawText.removeRange(match.range).trim()
-                    return GeminiChatResult(displayText = cleanText, structuredWorkouts = workouts)
+            if (blockContent.startsWith("{") && hasCoachCalendarActionKeys(blockContent)) {
+                var (workouts, restDays, moves) = parseCoachActions(blockContent, floors, maxHr, userPrompt, todayDateStr)
+                if (workouts.isEmpty() && restDays.isEmpty() && moves.isEmpty()) {
+                    val repaired = repairTruncatedJson(blockContent)
+                    val retry = parseCoachActions(repaired, floors, maxHr, userPrompt, todayDateStr)
+                    workouts = retry.first; restDays = retry.second; moves = retry.third
+                }
+                val cleanText = rawText.removeRange(match.range).trim()
+                return if (workouts.isNotEmpty() || restDays.isNotEmpty() || moves.isNotEmpty()) {
+                    GeminiChatResult(
+                        displayText = cleanText,
+                        structuredWorkouts = workouts,
+                        restDaysToSet = restDays,
+                        workoutMoves = moves,
+                    )
+                } else {
+                    GeminiChatResult(displayText = cleanText + fallbackNotice, structuredWorkouts = emptyList())
                 }
             }
         }
 
-        // 2. Look for unclosed code fence (e.g. if ending fence was omitted)
+        // 2. Look for unclosed code fence (e.g. if output token limit cut off the JSON)
         val unclosedFenceRegex = Regex("```(?:json)?\\s*(\\{[\\s\\S]*)", RegexOption.IGNORE_CASE)
         val unclosedMatch = unclosedFenceRegex.find(rawText)
         if (unclosedMatch != null) {
             val candidate = unclosedMatch.groupValues[1].trim()
-            if (candidate.contains("\"steps\"")) {
+            if (hasCoachCalendarActionKeys(candidate)) {
                 val repaired = repairTruncatedJson(candidate)
-                val workouts = parseStructuredWorkouts(repaired, floors, maxHr, userPrompt, todayDateStr)
-                if (workouts.isNotEmpty()) {
-                    val cleanText = rawText.removeRange(unclosedMatch.range).trim()
-                    return GeminiChatResult(displayText = cleanText, structuredWorkouts = workouts)
+                val (workouts, restDays, moves) = parseCoachActions(repaired, floors, maxHr, userPrompt, todayDateStr)
+                val cleanText = rawText.removeRange(unclosedMatch.range).trim()
+                return if (workouts.isNotEmpty() || restDays.isNotEmpty() || moves.isNotEmpty()) {
+                    GeminiChatResult(
+                        displayText = cleanText,
+                        structuredWorkouts = workouts,
+                        restDaysToSet = restDays,
+                        workoutMoves = moves,
+                    )
+                } else {
+                    GeminiChatResult(displayText = cleanText + fallbackNotice, structuredWorkouts = emptyList())
                 }
             }
         }
 
-        // 3. Also check if text has raw {"workouts": ...}, {"workout": ...} or {"title": ...} without code fences
+        // 3. Also check if text has raw {"workouts": ...}, {"restDays": ...}, {"moves": ...} or {"workout": ...} without code fences
         val firstBrace = rawText.indexOf('{')
         val lastBrace = rawText.lastIndexOf('}')
         if (firstBrace != -1 && lastBrace > firstBrace) {
             val candidate = rawText.substring(firstBrace, lastBrace + 1).trim()
-            if (candidate.contains("\"steps\"") && (candidate.contains("\"workouts\"") || candidate.contains("\"workout\"") || candidate.contains("\"title\""))) {
-                val workouts = parseStructuredWorkouts(candidate, floors, maxHr, userPrompt, todayDateStr)
-                if (workouts.isNotEmpty()) {
+            if (hasCoachCalendarActionKeys(candidate) && (candidate.contains("\"workouts\"") || candidate.contains("\"workout\"") || candidate.contains("\"title\"") || candidate.contains("\"restDays\"") || candidate.contains("\"moves\""))) {
+                var (workouts, restDays, moves) = parseCoachActions(candidate, floors, maxHr, userPrompt, todayDateStr)
+                if (workouts.isEmpty() && restDays.isEmpty() && moves.isEmpty()) {
+                    val repaired = repairTruncatedJson(candidate)
+                    val retry = parseCoachActions(repaired, floors, maxHr, userPrompt, todayDateStr)
+                    workouts = retry.first; restDays = retry.second; moves = retry.third
+                }
+                if (workouts.isNotEmpty() || restDays.isNotEmpty() || moves.isNotEmpty()) {
                     val cleanText = (rawText.substring(0, firstBrace) + rawText.substring(lastBrace + 1)).trim()
-                    return GeminiChatResult(displayText = cleanText, structuredWorkouts = workouts)
+                    return GeminiChatResult(
+                        displayText = cleanText,
+                        structuredWorkouts = workouts,
+                        restDaysToSet = restDays,
+                        workoutMoves = moves,
+                    )
                 }
             }
         }
@@ -721,33 +811,85 @@ object GeminiCoachClient {
     }
 
     private fun repairTruncatedJson(raw: String): String {
-        // Strip trailing incomplete step if cut off
-        var text = raw.trim()
-        val lastCompleteObjEnd = text.lastIndexOf('}')
-        if (lastCompleteObjEnd != -1 && lastCompleteObjEnd < text.length - 1) {
-            text = text.substring(0, lastCompleteObjEnd + 1).trim()
-        }
-        // Count open brackets
-        var openBraces = 0
-        var openBrackets = 0
-        for (ch in text) {
+        val cleaned = raw.trim().replace(Regex(",\\s*([}\\]])"), "$1")
+        // First scan to see if JSON is already balanced and track last valid close brace/bracket outside strings
+        var inString = false
+        var escaped = false
+        val stack = ArrayDeque<Char>()
+        var lastValidCloseIdx = -1
+
+        for (i in cleaned.indices) {
+            val ch = cleaned[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (inString) {
+                when (ch) {
+                    '\\' -> escaped = true
+                    '"' -> inString = false
+                }
+                continue
+            }
             when (ch) {
-                '{' -> openBraces++
-                '}' -> openBraces--
-                '[' -> openBrackets++
-                ']' -> openBrackets--
+                '"' -> inString = true
+                '{', '[' -> stack.addLast(ch)
+                '}' -> {
+                    if (stack.isNotEmpty() && stack.last() == '{') {
+                        stack.removeLast()
+                        lastValidCloseIdx = i
+                    }
+                }
+                ']' -> {
+                    if (stack.isNotEmpty() && stack.last() == '[') {
+                        stack.removeLast()
+                        lastValidCloseIdx = i
+                    }
+                }
             }
         }
-        val sb = StringBuilder(text)
-        while (openBrackets > 0) {
-            sb.append("]")
-            openBrackets--
+
+        if (!inString && stack.isEmpty()) {
+            return cleaned
         }
-        while (openBraces > 0) {
-            sb.append("}")
-            openBraces--
+
+        var trimmed = if (lastValidCloseIdx >= 0) {
+            cleaned.substring(0, lastValidCloseIdx + 1)
+        } else {
+            cleaned
         }
-        return sb.toString()
+        trimmed = trimmed.trim().replace(Regex(",\\s*$"), "")
+
+        // Recompute exact LIFO stack on the trimmed prefix (outside strings)
+        inString = false
+        escaped = false
+        val remaining = ArrayDeque<Char>()
+        for (ch in trimmed) {
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (inString) {
+                when (ch) {
+                    '\\' -> escaped = true
+                    '"' -> inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{', '[' -> remaining.addLast(ch)
+                '}' -> if (remaining.isNotEmpty() && remaining.last() == '{') remaining.removeLast()
+                ']' -> if (remaining.isNotEmpty() && remaining.last() == '[') remaining.removeLast()
+            }
+        }
+
+        val sb = StringBuilder(trimmed)
+        while (remaining.isNotEmpty()) {
+            val opener = remaining.removeLast()
+            sb.append(if (opener == '{') '}' else ']')
+        }
+        return sb.toString().replace(Regex(",\\s*([}\\]])"), "$1")
     }
 
     private fun parseStructuredWorkouts(
@@ -776,6 +918,7 @@ object GeminiCoachClient {
             val usedDates = mutableSetOf<String>()
 
             targetObjects.mapIndexedNotNull { wIdx, wJson ->
+                runCatching {
                 val title = wJson["title"]?.jsonPrimitive?.content ?: "Gemini Coach Workout"
                 val sportType = wJson["sportType"]?.jsonPrimitive?.content ?: "RUNNING"
                 val focusCategory = (wJson["focusCategory"]?.jsonPrimitive?.content ?: "Gemini Training").take(25)
@@ -784,25 +927,33 @@ object GeminiCoachClient {
                 val durationMin = wJson["estimatedDurationMinutes"]?.jsonPrimitive?.content?.toIntOrNull() ?: 30
 
                 val stepsJson = wJson["steps"]?.jsonArray ?: JsonArray(emptyList())
-                if (stepsJson.isEmpty()) return@mapIndexedNotNull null
+                if (stepsJson.isEmpty()) return@runCatching null
 
-                val steps = stepsJson.mapIndexed { idx, sElement ->
-                    val sObj = sElement.jsonObject
-                    val targetZone = sObj["targetHrZone"]?.jsonPrimitive?.content?.toIntOrNull() ?: 2
-                    val (zMin, zMax) = getGarminHrZoneRange(targetZone, floors, maxHr)
-                    WorkoutStep(
-                        stepOrder = sObj["stepOrder"]?.jsonPrimitive?.content?.toIntOrNull() ?: (idx + 1),
-                        phase = sObj["phase"]?.jsonPrimitive?.content ?: if (idx == 0) "WARMUP" else if (idx == stepsJson.size - 1) "COOLDOWN" else "INTERVAL",
-                        title = sObj["title"]?.jsonPrimitive?.content ?: "Schritt ${idx + 1}",
-                        durationSeconds = sObj["durationSeconds"]?.jsonPrimitive?.content?.toIntOrNull() ?: 300,
-                        targetHrZone = targetZone,
-                        targetHrBpmMin = zMin,
-                        targetHrBpmMax = zMax,
-                        targetPaceOrPower = sObj["targetPaceOrPower"]?.jsonPrimitive?.content ?: "Pace nach Plan",
-                        notes = sObj["notes"]?.jsonPrimitive?.content ?: "",
-                        waitForLapPress = sObj["waitForLapPress"]?.jsonPrimitive?.content?.equals("true", ignoreCase = true) == true,
-                    )
+                val steps = stepsJson.mapIndexedNotNull { idx, sElement ->
+                    runCatching {
+                        val sObj = sElement.jsonObject
+                        val targetZone = sObj["targetHrZone"]?.jsonPrimitive?.content?.toIntOrNull() ?: 2
+                        val (zMin, zMax) = getGarminHrZoneRange(targetZone, floors, maxHr)
+                        val rawPhase = (sObj["phase"]?.jsonPrimitive?.content ?: if (idx == 0) "WARMUP" else if (idx == stepsJson.size - 1) "COOLDOWN" else "INTERVAL").uppercase()
+                        val normPhase = when (rawPhase) {
+                            "WORK", "ACTIVE" -> "INTERVAL"
+                            else -> rawPhase
+                        }
+                        WorkoutStep(
+                            stepOrder = sObj["stepOrder"]?.jsonPrimitive?.content?.toIntOrNull() ?: (idx + 1),
+                            phase = normPhase,
+                            title = sObj["title"]?.jsonPrimitive?.content ?: "Schritt ${idx + 1}",
+                            durationSeconds = sObj["durationSeconds"]?.jsonPrimitive?.content?.toIntOrNull() ?: 300,
+                            targetHrZone = targetZone,
+                            targetHrBpmMin = zMin,
+                            targetHrBpmMax = zMax,
+                            targetPaceOrPower = sObj["targetPaceOrPower"]?.jsonPrimitive?.content ?: "Pace nach Plan",
+                            notes = sObj["notes"]?.jsonPrimitive?.content ?: "",
+                            waitForLapPress = sObj["waitForLapPress"]?.jsonPrimitive?.content?.equals("true", ignoreCase = true) == true,
+                        )
+                    }.getOrNull()
                 }
+                if (steps.isEmpty()) return@runCatching null
 
                 val parsedTargetDate = wJson["targetDate"]?.jsonPrimitive?.content
                     ?.takeIf { it.isNotBlank() && runCatching { LocalDate.parse(it) }.isSuccess }
@@ -838,6 +989,7 @@ object GeminiCoachClient {
                     steps = steps,
                     syncedToWatch = false,
                 ).alignWithGarminHrZones(floors, maxHr)
+                }.getOrNull()
             }
         } catch (e: Exception) {
             android.util.Log.e("GeminiCoach", "Error parsing workout JSON: ${e.message}", e)

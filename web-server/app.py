@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hmac
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -247,14 +248,181 @@ def _build_coach_system_prompt(state: dict[str, Any]) -> str:
                 lines.extend(f"- {p}" for p in rd_parts)
     if plan:
         lines.append(f"\n### Aktiver Trainingsplan: {plan.get('title', 'Plan')} ({plan.get('goalDistance', '')}, {plan.get('totalWeeks', '')} Wochen)")
-    if upcoming:
-        lines.append("\n### Nächste geplante Einheiten")
-        for item in upcoming:
-            w = item.get("workout") or {}
-            lines.append(
-                f"- {item.get('scheduledDate')}: {w.get('title')} ({w.get('sportType')}, {w.get('estimatedDurationMinutes')} Min., Load {w.get('estimatedTrainingLoad')})"
-            )
+    # 14-day calendar table with German weekdays
+    import datetime as _dt
+    _day_names = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+    _base_date = _dt.date.today()
+    _all_planned = state.get("plannedWorkouts") or []
+    _rest_set = set(state.get("restDays") or [])
+    lines.append("\n### Kalender (nächste 14 Tage – nutze ausschließlich diese exakten Daten & Wochentage!)")
+    for off in range(14):
+        d_obj = _base_date + _dt.timedelta(days=off)
+        d_iso = d_obj.isoformat()
+        w_name = _day_names[d_obj.weekday()]
+        day_items = [p for p in _all_planned if p.get("scheduledDate") == d_iso]
+        if day_items:
+            desc = " + ".join(f"[{(p.get('workout') or {}).get('sportType', '')}] {(p.get('workout') or {}).get('title', '')} ({(p.get('workout') or {}).get('estimatedDurationMinutes', 0)}m)" for p in day_items)
+        elif d_iso in _rest_set:
+            desc = "Ruhetag"
+        else:
+            desc = "frei"
+        tag = " (HEUTE)" if off == 0 else (" (MORGEN)" if off == 1 else "")
+        lines.append(f"- {w_name}, {d_iso}{tag} | {desc}")
+
+    floors = h.get("hrZoneFloors") if isinstance(h.get("hrZoneFloors"), list) and len(h.get("hrZoneFloors")) >= 5 else [111, 133, 151, 159, 163]
+    max_hr_cfg = int(h.get("maxHrConfigured") or 187)
+    lines.append("\n### Offizielle Garmin-HF-Zonen")
+    for zi in range(1, 6):
+        lo = floors[zi - 1]
+        hi = max(lo, floors[zi] - 1) if zi < 5 else max_hr_cfg
+        lines.append(f"- Z{zi}: {lo}-{hi} bpm")
+
+    lines.append(
+        "\n### Flexible Umplanung (Krankheit, Pause, Zeitmangel) & Workout-JSON\n"
+        "Wenn der Nutzer krank ist, Schmerzen/Fieber meldet, eine Pause braucht oder Einheiten verschieben/eintragen möchte:\n"
+        "- Bei Fieber / Gliederschmerzen / Symptomen unterhalb des Halses: strikte Pause über \"restDays\" eintragen und anschließend 2–4 sanfte Wiedereinstiegs-Einheiten (nur Z1–Z2, 20–35 Min., keine Z4/Z5-Intervalle) über \"workouts\" einplanen.\n"
+        "- Hänge am Ende deiner Antwort EINEN validen ```json-Codeblock an – **kompakt (einzeilig/ohne unnötige Einrückung)**, damit auch mehrwöchige Pläne vollständig bleiben (kombiniere restDays, moves und workouts nach Bedarf):\n"
+        "```json\n"
+        "{\n"
+        '  "restDays": ["YYYY-MM-DD"],\n'
+        '  "moves": [{ "fromDate": "YYYY-MM-DD", "toDate": "YYYY-MM-DD" }],\n'
+        '  "workouts": [{ "targetDate": "YYYY-MM-DD", "title": "...", "sportType": "RUNNING", "focusCategory": "Regeneration", "coachReasoning": "...", "estimatedTrainingLoad": 25, "estimatedDurationMinutes": 25, "steps": [{ "stepOrder": 1, "phase": "WARMUP", "title": "Einlaufen", "durationSeconds": 300, "targetHrZone": 1, "targetPaceOrPower": "locker", "notes": "" }] }]\n'
+        "}\n"
+        "```\n"
+        "- Behaupte im Chat-Text NIEMALS, du hättest Einheiten gestrichen oder verschoben, ohne diesen JSON-Block auszugeben!\n"
+        "- Bei reinen Wissensfragen ohne gewünschte Kalenderänderung KEINEN JSON-Block ausgeben."
+    )
     return "\n".join(lines)
+
+
+def _is_iso_date(val: Any) -> bool:
+    import datetime as _dt
+    s = str(val or "").strip()
+    if len(s) != 10:
+        return False
+    try:
+        _dt.date.fromisoformat(s)
+        return True
+    except ValueError:
+        return False
+
+
+def _repair_truncated_json(raw: str) -> str:
+    import re
+    cleaned = re.sub(r",\s*([}\]])", r"\1", raw.strip())
+
+    def scan(text: str) -> tuple[bool, list[str], int]:
+        in_str = False
+        esc = False
+        stack: list[str] = []
+        last_close = -1
+        for i, ch in enumerate(text):
+            if esc:
+                esc = False
+                continue
+            if in_str:
+                if ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch in "{[":
+                stack.append(ch)
+            elif ch == "}" and stack and stack[-1] == "{":
+                stack.pop()
+                last_close = i
+            elif ch == "]" and stack and stack[-1] == "[":
+                stack.pop()
+                last_close = i
+        return in_str, stack, last_close
+
+    in_str, stack, last_close = scan(cleaned)
+    if not in_str and not stack:
+        return cleaned
+
+    trimmed = cleaned[: last_close + 1] if last_close >= 0 else cleaned
+    trimmed = re.sub(r",\s*$", "", trimmed.strip())
+    _, remaining, _ = scan(trimmed)
+    out = trimmed
+    while remaining:
+        opener = remaining.pop()
+        out += "}" if opener == "{" else "]"
+    return re.sub(r",\s*([}\]])", r"\1", out)
+
+
+def _has_coach_action_keys(block: str) -> bool:
+    return any(k in block for k in ('"restDays"', '"moves"', '"workouts"', '"workout"', '"steps"'))
+
+
+def _parse_coach_action_obj(obj: dict[str, Any]) -> tuple[list[dict[str, str]], list[str], list[dict[str, Any]]]:
+    rest_days = [str(d).strip() for d in (obj.get("restDays") or []) if _is_iso_date(d)]
+    moves: list[dict[str, str]] = []
+    for mv in obj.get("moves") or []:
+        if isinstance(mv, dict) and _is_iso_date(mv.get("fromDate")) and _is_iso_date(mv.get("toDate")):
+            fd, td = str(mv["fromDate"]).strip(), str(mv["toDate"]).strip()
+            if fd != td:
+                moves.append({"fromDate": fd, "toDate": td})
+    workouts: list[dict[str, Any]] = []
+    if isinstance(obj.get("workouts"), list):
+        workouts = [w for w in obj["workouts"] if isinstance(w, dict) and w.get("steps")]
+    elif isinstance(obj.get("workout"), dict) and obj["workout"].get("steps"):
+        workouts = [obj["workout"]]
+    elif obj.get("steps"):
+        workouts = [obj]
+    return moves, rest_days, workouts
+
+
+def _try_parse_action_json(block: str) -> tuple[list[dict[str, str]], list[str], list[dict[str, Any]]]:
+    for cand in (block, _repair_truncated_json(block)):
+        try:
+            obj = json.loads(cand)
+        except Exception:
+            continue
+        if isinstance(obj, dict):
+            moves, rest_days, workouts = _parse_coach_action_obj(obj)
+            if moves or rest_days or workouts:
+                return moves, rest_days, workouts
+    return [], [], []
+
+
+def _extract_coach_actions(raw_reply: str) -> tuple[str, list[dict[str, str]], list[str], list[dict[str, Any]]]:
+    import re
+    fallback_note = "\n\n⚠️ *Die Kalender-Daten konnten leider nicht vollständig verarbeitet werden – bitte frag kurz z. B. wochenweise nach, dann trage ich alle Einheiten ein.*"
+
+    # 1. Closed code fences
+    for m in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", raw_reply, flags=re.IGNORECASE):
+        block = m.group(1).strip()
+        if not block.startswith("{") or not _has_coach_action_keys(block):
+            continue
+        moves, rest_days, workouts = _try_parse_action_json(block)
+        cleaned = (raw_reply[: m.start()] + raw_reply[m.end() :]).strip()
+        if moves or rest_days or workouts:
+            return cleaned, moves, rest_days, workouts
+        return cleaned + fallback_note, [], [], []
+
+    # 2. Unclosed code fence (truncated by output token limit)
+    mu = re.search(r"```(?:json)?\s*(\{[\s\S]*)", raw_reply, flags=re.IGNORECASE)
+    if mu:
+        block = mu.group(1).strip()
+        if _has_coach_action_keys(block):
+            moves, rest_days, workouts = _try_parse_action_json(block)
+            cleaned = (raw_reply[: mu.start()] + raw_reply[mu.end() :]).strip()
+            if moves or rest_days or workouts:
+                return cleaned, moves, rest_days, workouts
+            return cleaned + fallback_note, [], [], []
+
+    # 3. Raw JSON object without code fences
+    first, last = raw_reply.find("{"), raw_reply.rfind("}")
+    if first != -1 and last > first:
+        block = raw_reply[first : last + 1].strip()
+        if _has_coach_action_keys(block):
+            moves, rest_days, workouts = _try_parse_action_json(block)
+            if moves or rest_days or workouts:
+                cleaned = (raw_reply[:first] + raw_reply[last + 1 :]).strip()
+                return cleaned, moves, rest_days, workouts
+    return raw_reply, [], [], []
 
 
 @app.post("/api/coach/chat", dependencies=[Depends(require_token)])
@@ -282,10 +450,10 @@ async def coach_chat(body: CoachChatBody) -> dict[str, Any]:
     payload = {
         "system_instruction": {"parts": [{"text": sys_prompt}]},
         "contents": contents,
-        "generationConfig": {"temperature": 0.65, "maxOutputTokens": 1200},
+        "generationConfig": {"temperature": 0.65, "maxOutputTokens": 8192},
     }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(url, json=payload)
     if resp.status_code not in range(200, 300):
         raise HTTPException(status_code=502, detail=f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
@@ -294,6 +462,15 @@ async def coach_chat(body: CoachChatBody) -> dict[str, Any]:
         reply = data["candidates"][0]["content"]["parts"][0]["text"]
     except (KeyError, IndexError, TypeError) as exc:
         raise HTTPException(status_code=502, detail="Unerwartete Antwort der Gemini API.") from exc
+    display_text, moves, rest_days, workouts = _extract_coach_actions(reply)
+    if moves or rest_days or workouts:
+        saved, counts = storage.apply_coach_calendar_actions(moves, rest_days, workouts)
+        return {
+            "reply": display_text,
+            "model": GEMINI_MODEL,
+            "state": _enrich_state(saved),
+            "calendarChanges": counts,
+        }
     return {"reply": reply, "model": GEMINI_MODEL}
 
 

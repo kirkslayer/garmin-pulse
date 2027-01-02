@@ -17,6 +17,7 @@ object FitActivityParser {
 
     private const val SEMICIRCLES_TO_DEGREES = 180.0 / 2147483648.0
     private const val GLOBAL_MSG_RECORD = 20
+    private const val GLOBAL_MSG_METRICS = 140
 
     private data class FitFieldDef(val num: Int, val size: Int, val baseType: Int)
 
@@ -53,9 +54,13 @@ object FitActivityParser {
         if (rawBytes.size < 14) return ActivityDetailsEnrichment()
         val fitBytes = unwrapZipIfNeeded(rawBytes)
         if (fitBytes.size < 14) return ActivityDetailsEnrichment()
-        val records = parseRecordMessages(fitBytes, isCycling)
-        if (records.isEmpty()) return ActivityDetailsEnrichment()
-        return buildEnrichment(records, isCycling)
+        val (records, recoveryTimeMinutes) = parseRecordMessages(fitBytes, isCycling)
+        if (records.isEmpty() && recoveryTimeMinutes <= 0) return ActivityDetailsEnrichment()
+        return if (records.isEmpty()) {
+            ActivityDetailsEnrichment(recoveryTimeMinutes = recoveryTimeMinutes)
+        } else {
+            buildEnrichment(records, isCycling, recoveryTimeMinutes)
+        }
     }
 
     private fun unwrapZipIfNeeded(rawBytes: ByteArray): ByteArray {
@@ -85,8 +90,9 @@ object FitActivityParser {
         }.getOrDefault(ByteArray(0))
     }
 
-    private fun parseRecordMessages(fit: ByteArray, isCycling: Boolean): List<FitRecordSample> {
+    private fun parseRecordMessages(fit: ByteArray, isCycling: Boolean): Pair<List<FitRecordSample>, Int> {
         val records = ArrayList<FitRecordSample>(2048)
+        var recoveryTimeMinutes = 0
         var offset = 0
 
         while (offset + 12 <= fit.size) {
@@ -202,6 +208,8 @@ object FitActivityParser {
                                 if (sample.timestampSec != null) lastTimestamp = sample.timestampSec
                                 records.add(sample)
                             }
+                        } else if (def.globalMsgNum == GLOBAL_MSG_METRICS) {
+                            decodeRecoveryMinutes(fit, pos, def)?.let { recoveryTimeMinutes = it }
                         }
                         pos += def.dataBytes + def.devBytes
                     }
@@ -212,7 +220,19 @@ object FitActivityParser {
             offset = dataEnd + 2
         }
 
-        return records
+        return records to recoveryTimeMinutes
+    }
+
+    private fun decodeRecoveryMinutes(fit: ByteArray, startPos: Int, def: FitMsgDef): Int? {
+        var pos = startPos
+        for (field in def.fields) {
+            if (field.num == 9 && field.size == 2) {
+                val v = readUInt16(fit, pos, def.bigEndian)
+                return if (v != 0xFFFF && v in 1..7200) v else null
+            }
+            pos += field.size
+        }
+        return null
     }
 
     private fun decodeRecord(
@@ -377,6 +397,7 @@ object FitActivityParser {
     private fun buildEnrichment(
         records: List<FitRecordSample>,
         isCycling: Boolean,
+        recoveryTimeMinutes: Int,
     ): ActivityDetailsEnrichment {
         // 1. Real 1-km splits (+ residual >= 120m and >= 15s)
         val firstTs = records.firstNotNullOfOrNull { it.timestampSec }
@@ -683,6 +704,7 @@ object FitActivityParser {
         return ActivityDetailsEnrichment(
             gpsTrack = gpsPoints,
             splits = realSplits,
+            recoveryTimeMinutes = recoveryTimeMinutes,
             timeSeries = ActivityTimeSeries(
                 distanceLabels = distLabels,
                 elevationMeters = elevations,

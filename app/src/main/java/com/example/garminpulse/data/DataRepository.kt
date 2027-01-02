@@ -152,12 +152,13 @@ class GarminPulseRepository(private val context: Context) {
                         enrichment = apiClient.fetchActivityDetailsAndTimeSeries(token, activity.activityId, isCycling = isCycling)
                     }
                 }
-                if (enrichment.splits.isNotEmpty() || enrichment.gpsTrack.isNotEmpty() || enrichment.timeSeries.heartRateBpm.isNotEmpty()) {
+                if (enrichment.splits.isNotEmpty() || enrichment.gpsTrack.isNotEmpty() || enrichment.timeSeries.heartRateBpm.isNotEmpty() || enrichment.recoveryTimeMinutes > 0) {
                     val firstGps = enrichment.gpsTrack.firstOrNull { it.lat != 0.0 && it.lon != 0.0 }
                     updated = activity.copy(
                         gpsTrack = enrichment.gpsTrack.ifEmpty { activity.gpsTrack },
                         timeSeries = if (enrichment.timeSeries.heartRateBpm.isNotEmpty()) enrichment.timeSeries else activity.timeSeries,
                         splits = enrichment.splits.ifEmpty { activity.splits },
+                        recoveryTimeMinutes = enrichment.recoveryTimeMinutes.takeIf { it > 0 } ?: activity.recoveryTimeMinutes,
                         startLat = activity.startLat.takeIf { it != 0.0 } ?: firstGps?.lat ?: 0.0,
                         startLon = activity.startLon.takeIf { it != 0.0 } ?: firstGps?.lon ?: 0.0,
                     )
@@ -392,6 +393,76 @@ class GarminPulseRepository(private val context: Context) {
         val swappedWith: PlannedWorkout? = null,
     )
 
+    data class CoachCalendarApplySummary(
+        val movedCount: Int,
+        val restDayCount: Int,
+        val addedCount: Int,
+    )
+
+    /**
+     * Applies AI Coach calendar rescheduling atomically in strict order:
+     * 1) Move non-completed planned workouts (fromDate -> toDate)
+     * 2) Clear non-completed planned workouts on restDays & mark them as Rest Days
+     * 3) Upsert newly scheduled / return-to-training workouts
+     */
+    fun applyCoachCalendarActions(
+        moves: List<CoachWorkoutMove>,
+        restDaysToSet: List<String>,
+        newWorkouts: List<PlannedWorkout>,
+    ): CoachCalendarApplySummary {
+        var current = getPlannedWorkouts().toMutableList()
+        val restSet = getRestDays().toMutableSet()
+        var movedCount = 0
+        var restDayCount = 0
+
+        // 1. Moves
+        for (move in moves) {
+            val idxList = current.indices.filter {
+                current[it].scheduledDate == move.fromDate && !current[it].isCompleted
+            }
+            for (idx in idxList) {
+                val src = current[idx]
+                current[idx] = src.copy(
+                    scheduledDate = move.toDate,
+                    workout = src.workout.copy(targetDate = move.toDate),
+                )
+                movedCount++
+            }
+            if (idxList.isNotEmpty()) {
+                restSet.remove(move.toDate)
+            }
+        }
+
+        // 2. Rest days
+        val distinctRest = restDaysToSet.distinct()
+        for (d in distinctRest) {
+            current.removeAll { it.scheduledDate == d && !it.isCompleted }
+            restSet.add(d)
+            restDayCount++
+        }
+
+        // 3. New / replacement workouts
+        if (newWorkouts.isNotEmpty()) {
+            val incomingIds = newWorkouts.map { it.id }.toSet()
+            val incomingDateSports = newWorkouts.map { it.scheduledDate to it.workout.sportType.uppercase() }.toSet()
+            val incomingDates = newWorkouts.map { it.scheduledDate }.toSet()
+            restSet.removeAll(incomingDates)
+            current = current.filterNot {
+                it.id in incomingIds || (it.scheduledDate to it.workout.sportType.uppercase()) in incomingDateSports
+            }.toMutableList()
+            current.addAll(newWorkouts)
+        }
+
+        val sorted = current.sortedWith(compareBy({ it.scheduledDate }, { it.workout.sportType }))
+        prefs.edit().putStringSet("calendar_rest_days", restSet).apply()
+        savePlannedWorkouts(sorted)
+        return CoachCalendarApplySummary(
+            movedCount = movedCount,
+            restDayCount = restDayCount,
+            addedCount = newWorkouts.size,
+        )
+    }
+
     fun moveOrSwapPlannedWorkout(source: PlannedWorkout, targetDateStr: String): MoveOrSwapResult {
         val oldDate = source.scheduledDate
         if (oldDate == targetDateStr) return MoveOrSwapResult(source, null)
@@ -566,6 +637,7 @@ class GarminPulseRepository(private val context: Context) {
                     gpsTrack = fresh.gpsTrack.ifEmpty { ex.gpsTrack },
                     timeSeries = if (fresh.timeSeries.heartRateBpm.isNotEmpty()) fresh.timeSeries else ex.timeSeries,
                     splits = fresh.splits.ifEmpty { ex.splits },
+                    recoveryTimeMinutes = fresh.recoveryTimeMinutes.takeIf { it > 0 } ?: ex.recoveryTimeMinutes,
                     startLat = fresh.startLat.takeIf { it != 0.0 } ?: ex.startLat,
                     startLon = fresh.startLon.takeIf { it != 0.0 } ?: ex.startLon,
                     weatherTempC = fresh.weatherTempC ?: ex.weatherTempC,

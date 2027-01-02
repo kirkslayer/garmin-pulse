@@ -6,7 +6,7 @@ import {
   renderBarChart,
   renderIntradayChart,
   bindChartTooltips,
-} from "./charts.js?v=12";
+} from "./charts.js?v=13";
 
 function esc(s) {
   return String(s ?? "")

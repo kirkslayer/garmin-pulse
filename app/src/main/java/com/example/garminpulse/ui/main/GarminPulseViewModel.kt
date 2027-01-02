@@ -1185,20 +1185,41 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                         current.activeDayHealth.maxHrConfigured,
                     )
                 }
+                val restDaysToSet = chatRes?.restDaysToSet.orEmpty()
+                val workoutMoves = chatRes?.workoutMoves.orEmpty()
                 val todayStr = LocalDate.now().toString()
-                if (alignedWorkouts.isNotEmpty()) {
+                var calendarFooter = ""
+                if (alignedWorkouts.isNotEmpty() || restDaysToSet.isNotEmpty() || workoutMoves.isNotEmpty()) {
                     alignedWorkouts.forEach { repository.saveWorkout(it) }
+                    val activePlanId = current.activeTrainingPlan?.id
                     val plannedList = alignedWorkouts.map { w ->
                         val targetDate = w.targetDate.takeIf { it.isNotBlank() } ?: todayStr
                         PlannedWorkout(
                             id = "planned-${w.id}",
                             scheduledDate = targetDate,
                             workout = w.copy(targetDate = targetDate),
+                            planId = activePlanId,
                         )
                     }
-                    repository.addOrUpdatePlannedWorkouts(plannedList)
+                    val summary = repository.applyCoachCalendarActions(
+                        moves = workoutMoves,
+                        restDaysToSet = restDaysToSet,
+                        newWorkouts = plannedList,
+                    )
+                    val changeParts = buildList {
+                        if (summary.restDayCount > 0) add("${summary.restDayCount} Ruhetag${if (summary.restDayCount == 1) "" else "e"}")
+                        if (summary.movedCount > 0) add("${summary.movedCount} verschoben")
+                        if (summary.addedCount > 0) add("${summary.addedCount} Einheit${if (summary.addedCount == 1) "" else "en"} geplant")
+                    }
+                    val summaryMsg = if (changeParts.isNotEmpty()) "Kalender angepasst: ${changeParts.joinToString(" · ")}" else ""
+                    if (summary.restDayCount > 0 || summary.movedCount > 0) {
+                        calendarFooter = "\n\n✓ *$summaryMsg*"
+                    }
                     val todayWorkout = alignedWorkouts.firstOrNull { (it.targetDate.ifBlank { todayStr }) == todayStr }
-                    val firstTargetDate = plannedList.firstOrNull()?.scheduledDate ?: todayStr
+                    val firstTargetDate = plannedList.firstOrNull()?.scheduledDate
+                        ?: workoutMoves.firstOrNull()?.toDate
+                        ?: restDaysToSet.firstOrNull()
+                        ?: todayStr
                     _state.update { st ->
                         val todayUpper = todayWorkout?.sportType?.uppercase().orEmpty()
                         val isCyclingToday = todayUpper.contains("CYCL") || todayUpper.contains("BIKE") || todayUpper.contains("RIDE")
@@ -1225,12 +1246,13 @@ class GarminPulseViewModel(context: Context) : ViewModel() {
                             selectedCalendarDate = firstTargetDate,
                             plannedWorkouts = repository.getPlannedWorkouts(),
                             restDays = repository.getRestDays(),
+                            statusBannerMessage = summaryMsg.ifBlank { st.statusBannerMessage },
                         )
                     }
                 }
                 val botMsg = CoachChatMessage(
                     isFromUser = false,
-                    text = chatRes?.displayText ?: result.exceptionOrNull()?.let { err ->
+                    text = (chatRes?.displayText?.plus(calendarFooter)) ?: result.exceptionOrNull()?.let { err ->
                         "Gemini-Fehler: ${err.message}\nBitte überprüfe deinen API-Key in den Einstellungen."
                     } ?: "Keine Textantwort von Gemini erhalten.",
                     structuredWorkout = alignedWorkouts.firstOrNull(),

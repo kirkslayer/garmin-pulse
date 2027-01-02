@@ -3,7 +3,7 @@ import {
   renderPerformanceTab,
   renderActivitiesTab,
   renderHistoryTab,
-} from "./views.js?v=12";
+} from "./views.js?v=13";
 
 let weekDragHoverTimer = null;
 let globalDragEndBound = false;
@@ -696,7 +696,24 @@ async function sendCoachMessage(text) {
         history: appState.chatMessages.slice(-12, -1),
       }),
     });
-    appState.chatMessages.push({ role: "model", text: res.reply, model: res.model });
+    let replyText = res.reply;
+    if (res.state) {
+      appState.data = res.state;
+      const cc = res.calendarChanges || {};
+      const parts = [];
+      if (cc.restDays > 0) parts.push(`${cc.restDays} Ruhetag${cc.restDays === 1 ? "" : "e"}`);
+      if (cc.moved > 0) parts.push(`${cc.moved} verschoben`);
+      if (cc.added > 0) parts.push(`${cc.added} Einheit${cc.added === 1 ? "" : "en"} geplant`);
+      if (parts.length) {
+        const msg = `Kalender aktualisiert: ${parts.join(" · ")}`;
+        replyText += `\n\n✓ *${msg}*`;
+        showBanner(msg);
+      }
+      renderPlanStatus();
+      renderCalendar();
+      renderDetails();
+    }
+    appState.chatMessages.push({ role: "model", text: replyText, model: res.model });
   } catch (err) {
     appState.chatMessages.push({ role: "model", text: `⚠️ ${err.message}` });
   } finally {
@@ -711,9 +728,9 @@ function renderCoachChat() {
   const gemOk = Boolean(appState.data?.geminiConfigured);
   const quickPrompts = [
     "Wie ist meine heutige Tagesform?",
+    "Ich bin krank – plane meine Woche um",
     "Schlag mir ein passendes Training für morgen vor",
     "Analysiere meine letzten 7 Tage Belastung",
-    "Welche Pace soll ich im nächsten GA1 Lauf laufen?",
   ];
 
   el.innerHTML = `

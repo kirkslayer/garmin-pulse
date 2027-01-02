@@ -1,83 +1,83 @@
 # GarminPulse
 
-Ein privates Android-Fitness-Dashboard (Jetpack Compose / Material 3) mit **Garmin Connect Personal API**-Integration, strukturierter Trainingsplanung, **Google Gemini KI-Coach** und direktem Workout-Sync über **Intervals.icu**.
+A private Android fitness dashboard (Jetpack Compose / Material 3) with **Garmin Connect Personal API** integration, structured training planning, a **Google Gemini AI Coach**, and direct workout sync via **Intervals.icu**.
 
 ## Features
 
-- **Gesundheit & Leistung:** Sync von Schlaf (inkl. Phasen), HRV, Ruhepuls, Body Battery, Stress und Aktivitäten direkt aus Garmin Connect – ausschließlich echte Messwerte ohne synthetische Kurven.
-- **Interaktive Streckenkarten & `.FIT`-Parser:** Lädt die echten `.FIT`-Aktivitätsdateien mit GPS-Tracks, 1-km-Splits, Zeitreihen und **Open-Meteo-Außentemperatur** (statt Handgelenks-Sensor). Karten mit wählbarer Farbcodierung (**Pace**, **GAP**, **HF**, **Kadenz**) via MapLibre (Android) und Leaflet (Web).
-- **Laufdynamik-Auswertung über die Zeit:** Longitudinaler Verlauf und Kurzfazit für Kadenz, Bodenkontaktzeit, Balance, vertikales Verhältnis, vertikale Bewegung und Schrittlänge (`30T / 90T / Alle`) inkl. Garmin-Zonenbändern und KI-Coach-Kontext.
-- **Wochenübergreifender Trainingskalender:** Einheiten per Drag & Drop über die Wochenränder (Android) bzw. Wochen-Buttons/Pillen (Web) in frühere oder spätere Wochen verschieben und tauschen.
-- **Trainingsbereitschaft & Akutlast:** 10-Tage-Akutlast-Gewichtung, Erholungsstatus und transparenter 6-Faktoren-Readiness-Überblick.
-- **Strukturierte Trainingspläne:** Wissenschaftlich aufgebaute Pläne für **Laufen**, **Rennrad** (HF mit −5 bpm Offset oder Wattmeter/FTP nach Coggan-Zonen) und **Krafttraining** (detaillierte Übungen mit Wiederholungs-Schleifenblöcken).
-- **Workout-Details & Tracking:**
-  - Erwartete Gesamtdistanz sowie Distanzen für **einzelne Abschnitte und Wiederholungsblöcke**.
-  - Automatischer Sportarten-Abgleich mit erkannten Garmin-Aktivitäten (`Absolviert`-Badge & Wochenfortschritt).
-  - Manuelle **Erledigt-Markierung** für Krafttrainings direkt im Kalender und in der Detailkarte.
-  - Strenger **GAP-Soll-Ist-Abgleich** für geplante Lauf-Workouts zur dynamischen Schwellenpace-Anpassung.
-- **KI-Coach (Google Gemini):** Tägliches Briefing, Chat-Analyse und direkte Workout-Erstellung inkl. wählbarem Gemini-Modell per Dropdown.
-- **Uhr- & Indoor-Sync:** Direkter Push geplanter Workouts in Garmin Connect (sowie automatisch in **MyWhoosh** im ERG-Modus via `%FTP` & Rampen) über **Intervals.icu** oder Export als `.FIT`-Datei.
-- **Tagesvorschläge:** 3 flexible Tagesoptionen für **Laufen**, **Rennrad** und **Kraft**.
-- **Geführter Krafttrainings-Timer:** Vollbild-Timer mit 3-2-1-Countdown, Rundenanzeige, Audio-Signalen, Halbzeit-Hinweis (`SEITENWECHSEL`), Pause/`+15s`/Skip und direkter Erledigt-Speicherung.
-- **Responsive Tablet-Layouts:** Adaptive 2-Spalten-Ansichten und seitliche `NavigationRail` ab `600dp` (inkl. Aktivitäten Master-Detail).
-- **Design:** Auto / Hell / Dunkel-Modus, ruhiges Material-Rounded-Design.
+- **Health & Performance:** Syncs sleep (including sleep stages), HRV, resting heart rate, Body Battery, stress, and activities directly from Garmin Connect — real measured data only, no synthetic curves.
+- **Interactive Route Maps & `.FIT` Parser:** Downloads original `.FIT` activity files with GPS tracks, 1 km splits, time series, and **Open-Meteo ambient temperature** (instead of the watch's wrist temperature sensor). Interactive route maps feature selectable **Pace**, **GAP**, **HR**, and **Cadence** color coding via MapLibre (Android) and Leaflet (Web).
+- **Running Dynamics Over Time:** Longitudinal trends and summaries for cadence, ground contact time, balance, vertical ratio, vertical oscillation, and stride length (`30D / 90D / All`), complete with Garmin zone bands and AI Coach context.
+- **Training Readiness & Recovery Time:** Parses official Firstbeat `recovery_time` directly from `.FIT` files with a stress-aware countdown from activity end, a calibrated 6-factor Training Readiness breakdown, and Garmin Connect's `0.80–1.50` optimal ACWR corridor.
+- **Cross-Week Training Calendar:** Drag & drop workouts across week boundaries (Android & Web) to move or swap sessions between earlier and later weeks.
+- **Structured Training Plans:** Science-based plans for **Running**, **Cycling** (HR with −5 bpm offset or Power/FTP using Coggan zones), and **Strength** (detailed exercises with repeat-loop blocks).
+- **Workout Details & Tracking:**
+  - Estimated total distance plus distances for **individual steps and repeat blocks**.
+  - Automatic sport-type matching against recorded Garmin activities (completion badge & weekly progress).
+  - Manual **completion toggle** for strength workouts directly in the calendar and detail card.
+  - Strict **GAP target-vs-actual comparison** for planned running workouts to dynamically adjust threshold pace.
+- **AI Coach (Google Gemini):** Daily briefing, chat analysis, direct multi-week workout generation, flexible calendar rescheduling (e.g., illness, breaks, or moving sessions via atomic moves, rest days, and return-to-training workouts), and a selectable Gemini model dropdown.
+- **Watch & Indoor Sync:** Direct push of planned workouts to Garmin Connect (and automatically to **MyWhoosh** in ERG mode via `%FTP` & ramps) through **Intervals.icu**, or export as a `.FIT` file.
+- **Daily Suggestions:** 3 flexible daily options each for **Running**, **Cycling**, and **Strength**.
+- **Guided Strength Timer:** Full-screen timer with a 3-2-1 countdown, round counter, audio cues, half-time cue for side switches, pause/`+15s`/skip controls, and one-tap completion saving.
+- **Responsive Tablet Layouts:** Adaptive 2-column layouts and a side `NavigationRail` at `≥ 600dp` (including master-detail Activities).
+- **Design:** Auto / Light / Dark modes with a calm, rounded Material 3 UI.
 
 ## Download (APK)
 
-Fertig gebaute APKs findest du unter [GitHub Releases](https://github.com/kirkslayer/garmin-pulse/releases/latest) (aktuell `GarminPulse-v1.1.2-debug.apk`).
+Pre-built APKs are available under [GitHub Releases](https://github.com/kirkslayer/garmin-pulse/releases/latest) (currently `GarminPulse-v1.1.2-debug.apk`).
 
-## Voraussetzungen & Build
+## Requirements & Build
 
-- Android Studio (oder Kommandozeile mit JDK 17)
+- Android Studio (or command line with JDK 17)
 - Android SDK 36 (`minSdk 26`, `targetSdk 36`)
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-## API-Keys einrichten
+## API Key Setup
 
-Eine Schritt-für-Schritt-Anleitung für die eigenen Zugangsdaten (Garmin Personal API Key, Google Gemini API Key, Intervals.icu) findest du in [API_SETUP_GUIDE.md](API_SETUP_GUIDE.md).
+For a step-by-step guide to obtaining and configuring your own credentials (Garmin Personal API Key, Google Gemini API Key, Intervals.icu), see [API_SETUP_GUIDE.md](API_SETUP_GUIDE.md).
 
-## Indoor-Radtraining mit MyWhoosh (via Intervals.icu)
+## Indoor Cycling with MyWhoosh (via Intervals.icu)
 
-Strukturierte Rad-Workouts aus GarminPulse lassen sich ohne Umwege sowohl auf deiner Garmin-Uhr als auch in **MyWhoosh (ERG-Modus)** fahren:
+Structured cycling workouts from GarminPulse can be ridden on both your Garmin watch and in **MyWhoosh (ERG mode)** without extra manual steps:
 
-1. **Konten verbinden:** Auf der MyWhoosh-Website unter *Connections / Settings* einmalig mit **Intervals.icu** verknüpfen. Geplante Rad-Workouts der nächsten ~7 Tage erscheinen danach automatisch im MyWhoosh-Kalender.
-2. **Watt / FTP aktivieren:** In GarminPulse die Rad-Steuerung auf **Watt / FTP** stellen und denselben **FTP-Wert** in GarminPulse, Intervals.icu und MyWhoosh eintragen.
-3. **Automatischer Export:** Im Watt-Modus senden App und Web-Server saubere **`%FTP`-Zielwerte** inkl. progressiver Warmup-/Cooldown-Rampen (`ramp 50-65%`, `ramp 60-45%`) und nativer `rpm`-Kadenz-Tags – ohne störende Zahlen in Schritt-Titeln. Das funktioniert zuverlässig in **MyWhoosh (ERG)** und in **Garmin Connect**.
+1. **Connect accounts:** On the MyWhoosh website under *Connections / Settings*, link your **Intervals.icu** account once. Planned cycling workouts for the next ~7 days will then appear automatically in your MyWhoosh calendar.
+2. **Enable Power / FTP:** In GarminPulse, set cycling intensity control to **Power / FTP** and enter the exact same **FTP value** in GarminPulse, Intervals.icu, and MyWhoosh.
+3. **Automatic export:** In Power mode, both the Android app and web server emit clean **`%FTP` targets** including progressive warmup/cooldown ramps (`ramp 50-65%`, `ramp 60-45%`) and native `rpm` cadence tags — with digit-free step headers. This works reliably in both **MyWhoosh (ERG)** and **Garmin Connect**.
 
-## Optionale Erweiterung: Raspberry Pi Sync & Web-Dashboard (`web-server/`)
+## Optional Companion Server & Web Dashboard (`web-server/`)
 
-Die Android-App funktioniert vollständig eigenständig ohne eigenen Server. Optional enthält `web-server/` einen schlanken, selbstgehosteten **FastAPI + SQLite**-Server (z. B. für einen Raspberry Pi oder Docker), mit dem sich Smartphone, Tablet und Browser synchronisieren lassen.
+The Android app works completely standalone without any server. Optionally, `web-server/` provides a lightweight self-hosted **FastAPI + SQLite** server (e.g., for a Raspberry Pi or Docker) to keep your phone, tablet, and browser in sync.
 
-- **5-Tab Web-Dashboard** im Stil der App: *Gesundheit* (inkl. echter Intraday-Verläufe & KI-Tagesrückblick), *Leistung* (Readiness-Gauge, 4-Wochen-Belastungsfokus & Z1–Z5-Zonen), *Aktivitäten* (Master-Detail inkl. Splits), *Historie & Trends* (`7T / 30T / 90T`) und *AI Coach* (*Trainingsplan* mit Drag & Drop, 4-Wege-Modal inkl. Tastatur-Dauer, Krafttrainings-Timer & optionalem Gemini-Chat).
-- **Multi-Device-Sync:** Synchronisiert Trainingsplan, geplante Einheiten, Ruhetage, Rad-Einstellungen sowie bis zu 90 Tage Gesundheitsdaten (Intraday der letzten 7 Tage), KI-Tagesrückblicke und 60 Aktivitäten.
+- **5-Tab Web Dashboard** matching the app's design: *Health* (including real intraday charts & AI daily briefing), *Performance* (readiness gauge, 4-week load focus & Z1–Z5 zones), *Activities* (master-detail with route map & splits), *History & Trends* (`7D / 30D / 90D`), and *AI Coach* (training plan with cross-week drag & drop, 4-way workout creator with keyboard duration input, guided strength timer, and optional Gemini chat).
+- **Multi-Device Sync:** Synchronizes your training plan, planned sessions, rest days, cycling settings, up to 90 days of health metrics (last 7 days intraday), AI daily briefings, and 60 activities.
 
-### Schnellstart (Raspberry Pi / Linux)
+### Quick Start (Raspberry Pi / Linux)
 
 ```bash
 cd web-server
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env.example .env   # SYNC_TOKEN (und optional INTERVALS_*/GEMINI_*) eintragen
+cp .env.example .env   # Set SYNC_TOKEN (and optionally INTERVALS_*/GEMINI_*)
 .venv/bin/uvicorn app:app --host 127.0.0.1 --port 8088
 ```
 
-Alternativ per **Docker Compose**:
+Or with **Docker Compose**:
 
 ```bash
 cd web-server
-cp .env.example .env   # SYNC_TOKEN eintragen
+cp .env.example .env   # Set SYNC_TOKEN
 docker compose up -d --build
 ```
 
-Für den Dauerbetrieb liegt eine fertige `systemd`-Unit unter [`web-server/garminpulse-web.service`](web-server/garminpulse-web.service) bei.
+A ready-to-use `systemd` unit is included at [`web-server/garminpulse-web.service`](web-server/garminpulse-web.service).
 
-### App verbinden
+### Connect the App
 
-In der Android-App unter **Einstellungen → Webserver & Tablet-Sync** die eigene Server-URL und den `SYNC_TOKEN` aus der `.env` eintragen. Beim ersten Sync auf dem Hauptgerät **„Lokal → Server erzwingen“** tippen.
+In the Android app under **Settings → Webserver & Tablet-Sync** (*Einstellungen → Webserver & Tablet-Sync*), enter your server URL and the `SYNC_TOKEN` from your `.env` file. On the first sync from your primary device, tap **"Lokal → Server erzwingen"** (Force Local → Server).
 
-## Datenschutz
+## Privacy
 
-Alle API-Keys, Aktivitäten und Gesundheitsdaten werden ausschließlich lokal auf deinem Android-Gerät gespeichert (`SharedPreferences` und lokale SQLite-Datenbank). Bei aktivierter optionaler Server-Erweiterung liegen die synchronisierten Daten ausschließlich in deiner eigenen, per `SYNC_TOKEN` geschützten SQLite-Datenbank auf deinem Server. Dieses Repository enthält keine persönlichen Keys, Domains oder Trainingsdaten.
+All API keys, activities, and health metrics are stored exclusively locally on your Android device (`SharedPreferences` and a local SQLite database). If you enable the optional companion server, synced data lives solely in your own SQLite database protected by `SYNC_TOKEN`. This repository contains no personal keys, domains, or training data.

@@ -712,8 +712,8 @@ fun TodayDashboardTab(
                         else -> EpixEmerald
                     }
                     val acutePillColor = when {
-                        today.loadRatio > 1.5f -> HeartCrimson
-                        today.loadRatio > 1.3f -> SolarAmber
+                        today.loadRatio > 1.8f -> HeartCrimson
+                        today.loadRatio > 1.5f -> SolarAmber
                         else -> EpixEmerald
                     }
                     val stressPillColor = readinessFactorColor(today.readinessStressHistoryFactorPct)
@@ -1069,8 +1069,8 @@ fun TodayDashboardTab(
                         else -> EpixEmerald
                     }
                     val acutePillColor = when {
-                        today.loadRatio > 1.5f -> HeartCrimson
-                        today.loadRatio > 1.3f -> SolarAmber
+                        today.loadRatio > 1.8f -> HeartCrimson
+                        today.loadRatio > 1.5f -> SolarAmber
                         else -> EpixEmerald
                     }
                     val stressPillColor = readinessFactorColor(today.readinessStressHistoryFactorPct)

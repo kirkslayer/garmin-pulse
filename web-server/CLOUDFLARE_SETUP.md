@@ -1,114 +1,114 @@
-# GarminPulse Webserver – Raspberry Pi & Cloudflare Anleitung
+# GarminPulse Web Server – Raspberry Pi & Cloudflare Tunnel Guide
 
-Dieser Ordner enthält den schlanken Companion-Webserver (**FastAPI + SQLite**) und die **Trainingsplan-Web-App** im Design von GarminPulse (Hell/Dunkel/Auto, NavigationRail, Wiederholungs-Schleifenblöcke, Krafttrainings-Timer mit Audio, Drag & Drop).
+This folder contains the lightweight companion web server (**FastAPI + SQLite**) and the **web dashboard** styled after GarminPulse (Light/Dark/Auto theme, `NavigationRail`, repeat-loop workout blocks, guided strength timer with audio cues, and cross-week drag & drop).
 
-Er läuft auf deinem **Raspberry Pi** lokal auf **`127.0.0.1:8088`** – problemlos neben deinem bestehenden ABMRP-Projekt.
+It runs locally on your **Raspberry Pi** at **`127.0.0.1:8088`**, alongside any existing services.
 
 ---
 
-## 1. Auf dem Raspberry Pi starten
+## 1. Run on a Raspberry Pi
 
-### Option A: Mit `systemd` + Python venv (empfohlen, sehr leichtgewichtig)
+### Option A: `systemd` + Python venv (recommended, very lightweight)
 
 ```bash
-# 1. Projektordner web-server nach /home/pi/garminpulse-web kopieren
+# 1. Copy the web-server directory to /home/pi/garminpulse-web
 cd /home/pi/garminpulse-web
 
-# 2. Virtuelle Umgebung & Pakete installieren
+# 2. Create a virtual environment and install dependencies
 python3 -m venv .venv
 .venv/bin/pip install --upgrade pip
 .venv/bin/pip install -r requirements.txt
 
-# 3. .env anlegen und starken Sync-Token erzeugen
+# 3. Create .env and generate a strong sync token
 cp .env.example .env
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
-# Diesen Wert als SYNC_TOKEN in .env eintragen (optional auch INTERVALS_ATHLETE_ID & INTERVALS_API_KEY)
+# Paste this value as SYNC_TOKEN in .env (optionally also set INTERVALS_* and GEMINI_*)
 nano .env
 
-# 4. Dienst aktivieren & starten
+# 4. Enable and start the service
 sudo cp garminpulse-web.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now garminpulse-web
 sudo systemctl status garminpulse-web
 ```
 
-### Option B: Mit Docker Compose
+### Option B: Docker Compose
 
 ```bash
 cd /home/pi/garminpulse-web
 cp .env.example .env
-nano .env   # SYNC_TOKEN eintragen
+nano .env   # Set SYNC_TOKEN
 docker compose up -d --build
 ```
 
-### Kurzer Lokal-Test am Pi
+### Quick Local Health Check
 
 ```bash
 curl http://127.0.0.1:8088/api/health
-# Erwartet: {"status":"ok","version":"1.0.0"}
+# Expected: {"status":"ok","version":"1.0.0"}
 ```
 
 ---
 
-## 2. Was bei Cloudflare geändert werden muss
+## 2. Cloudflare Tunnel Configuration
 
-### Schritt A: Public Hostname im bestehenden Cloudflare Tunnel hinzufügen
-1. Öffne **Cloudflare Zero Trust Dashboard** (`one.dash.cloudflare.com`).
-2. Gehe zu **Networks → Tunnels** und wähle den **Tunnel deines Raspberry Pis** (z. B. den bestehenden ABMRP-Tunnel) → **Configure**.
-3. Wechsle zum Tab **Public Hostname** → **Add a public hostname**:
-   - **Subdomain:** z. B. `fitness` (ergibt `https://fitness.<deinedomain>`)
-   - **Domain:** deine bestehende Domain
-   - **Path:** leer lassen
+### Step A: Add a Public Hostname to Your Existing Tunnel
+1. Open the **Cloudflare Zero Trust Dashboard** (`one.dash.cloudflare.com`).
+2. Navigate to **Networks → Tunnels**, select your **Raspberry Pi tunnel**, and click **Configure**.
+3. Open the **Public Hostname** tab → **Add a public hostname**:
+   - **Subdomain:** e.g., `fitness` (creates `https://fitness.<yourdomain>`)
+   - **Domain:** your domain
+   - **Path:** leave blank
    - **Service Type:** `HTTP`
    - **URL:** `127.0.0.1:8088`
-4. **Save hostname** – Cloudflare legt den passenden DNS-`CNAME`-Eintrag auf den Tunnel automatisch an.
+4. Click **Save hostname** — Cloudflare automatically creates the matching DNS `CNAME` record.
 
-*(Falls du den Tunnel per `config.yml` auf dem Pi statt im Dashboard verwaltest, füge unter `ingress:` vor dem Catch-all `- service: http_status:404` ein:)*
+*(If you manage your tunnel via `config.yml` on the Pi instead of the dashboard, add the entry below under `ingress:` above the catch-all `- service: http_status:404`:)*
 ```yaml
-  - hostname: fitness.deinedomain.tld
+  - hostname: fitness.yourdomain.tld
     service: http://127.0.0.1:8088
 ```
-*(danach `sudo systemctl restart cloudflared`.)*
+*(then run `sudo systemctl restart cloudflared`.)*
 
 ---
 
-### Schritt B: SSL/TLS prüfen
-Im normalen **Cloudflare Dashboard** (deine Domain) → **SSL/TLS → Overview**:
-- Stelle sicher, dass **Full (strict)** aktiviert ist (der Tunnel verschlüsselt die Verbindung ohnehin Ende-zu-Ende bis zum Pi).
+### Step B: Verify SSL/TLS
+In the standard **Cloudflare Dashboard** (your domain) → **SSL/TLS → Overview**:
+- Ensure **Full (strict)** is selected (the tunnel already encrypts traffic end-to-end to the Pi).
 
 ---
 
-### Schritt C: Cache Rule für `/api/*` anlegen (wichtig!)
-Damit Cloudflare keine veralteten Trainingsplan-Stände zwischenspeichert:
-1. Deine Domain → **Caching → Cache Rules → Create rule**.
+### Step C: Add a Cache Rule for `/api/*` (Important)
+To prevent Cloudflare from caching stale training plan responses:
+1. Your domain → **Caching → Cache Rules → Create rule**.
 2. Name: `GarminPulse API Bypass`.
-3. Bedingung:
-   - `Hostname` **equals** `fitness.<deinedomain>`
+3. Matching condition:
+   - `Hostname` **equals** `fitness.<yourdomain>`
    - **AND** `URI Path` **starts with** `/api/`
-4. Aktion: **Bypass cache**.
-5. **Deploy**.
+4. Action: **Bypass cache**.
+5. Click **Deploy**.
 
 ---
 
-### Schritt D: Cloudflare Access (Zero Trust) – wichtige Falle vermeiden!
-Der Server schützt alle `/api/*`-Endpunkte bereits per starkem **`SYNC_TOKEN`** (Header `X-Sync-Token`).
+### Step D: Cloudflare Access (Zero Trust) – Avoid Locking Out the App
+All `/api/*` endpoints are already protected by a strong **`SYNC_TOKEN`** (`X-Sync-Token` header).
 
-- **Variante 1 (Einfach & empfohlen für Android-App + Browser):**
-  - **Keine** Cloudflare-Access-Login-Seite auf `fitness.<deinedomain>` legen.
-  - Der Zugriff ist durch **HTTPS (Cloudflare)** + deinen langen, zufälligen **`SYNC_TOKEN`** geschützt. Im Browser gibst du ihn einmalig ein (`localStorage`), in der Android-App ebenfalls einmalig in den Einstellungen.
-- **Variante 2 (Zusätzliches Cloudflare Access Login nur für die Web-UI):**
-  - Wenn du die Weboberfläche trotzdem per Cloudflare Access (E-Mail-OTP / Google Login) absichern willst, **musst** du für die Android-App den Pfad **`/api/*` ausnehmen** — sonst blockiert die Cloudflare-Login-Seite die Synchronisation deiner Android-App!
-  - Dafür in **Zero Trust → Access → Applications** eine **zweite, spezifischere App** für `fitness.<deinedomain>/api/*` mit Policy **Action: `Bypass` / Include: `Everyone`** anlegen (die API selbst bleibt weiterhin durch deinen `SYNC_TOKEN` gesichert).
+- **Option 1 (Simple & recommended for Android + Browser):**
+  - Do **not** place a Cloudflare Access login gate on `fitness.<yourdomain>`.
+  - Traffic is protected by **HTTPS (Cloudflare)** plus your long random **`SYNC_TOKEN`**. You enter it once in the browser (`localStorage`) and once in the Android app settings.
+- **Option 2 (Extra Cloudflare Access login for the Web UI only):**
+  - If you still want Cloudflare Access (email OTP / Google login) in front of the Web UI, you **must bypass `/api/*`** so the login screen does not block Android app sync.
+  - Under **Zero Trust → Access → Applications**, create a **second, more specific application** for `fitness.<yourdomain>/api/*` with Policy **Action: `Bypass` / Include: `Everyone`** (the API itself remains protected by `SYNC_TOKEN`).
 
 ---
 
-## 3. Android-App (Pixel & Tablet) verbinden
+## 3. Connect Your Android Phone & Tablet
 
-1. Öffne GarminPulse → **Einstellungen** (Zahnrad / *Setup* links am Tablet).
-2. Scrolle zu **Webserver & Tablet-Sync (Raspberry Pi)**.
-3. Trage ein:
-   - **Server-URL:** `https://fitness.<deinedomain>`
-   - **Sync-Token:** derselbe Wert wie `SYNC_TOKEN` in der `.env` auf dem Pi
-4. Tippe auf **Speichern & Syncen**.
-   - Beim ersten Sync kannst du am Hauptgerät (Pixel) **„Lokal → Server erzwingen“** tippen, um deinen aktuellen Plan, Workouts und Gesundheitswerte direkt hochzuladen.
-   - Danach gleichen sich Pixel, Tablet und Web-App automatisch ab.
+1. Open GarminPulse → **Settings** (*Einstellungen* / gear icon).
+2. Scroll to **Webserver & Tablet-Sync (Raspberry Pi)**.
+3. Enter:
+   - **Server URL:** `https://fitness.<yourdomain>`
+   - **Sync Token:** the same value as `SYNC_TOKEN` in the Pi's `.env` file
+4. Tap **Speichern & Syncen** (Save & Sync).
+   - On the first sync from your primary phone, tap **"Lokal → Server erzwingen"** (Force Local → Server) to upload your current plan, workouts, and health metrics.
+   - Afterwards, your Android phone, tablet, and web dashboard stay in sync automatically.
