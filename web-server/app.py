@@ -342,6 +342,52 @@ def _power_zone_range(zone: int, ftp: int) -> tuple[int, int]:
     return round(f * m[0]), round(f * m[1])
 
 
+def _cycling_ftp_target_dsl(step: dict[str, Any]) -> str:
+    phase = (step.get("phase") or "MAIN").upper()
+    if phase == "WARMUP":
+        return "ramp 50-65%"
+    if phase == "COOLDOWN":
+        return "ramp 60-45%"
+    if phase == "RECOVERY":
+        return "55%"
+    haystack = f"{step.get('title') or ''} {step.get('notes') or ''}".lower()
+    if "sweet" in haystack:
+        return "88%"
+    z = max(1, min(5, int(step.get("targetHrZone") or 2)))
+    return {1: "55%", 2: "68%", 3: "82%", 4: "96%", 5: "112%"}[z]
+
+
+def _extract_cadence_dsl(step: dict[str, Any]) -> str:
+    import re
+    text = f"{step.get('targetPaceOrPower') or ''} {step.get('notes') or ''}"
+    m = re.search(r"(\d{2,3})\s*(?:[-–]\s*(\d{2,3}))?\s*rpm", text, flags=re.IGNORECASE)
+    if not m:
+        return ""
+    lo = int(m.group(1))
+    if not (50 <= lo <= 130):
+        return ""
+    if m.group(2):
+        hi = int(m.group(2))
+        if 50 <= hi <= 130 and hi != lo:
+            return f" {min(lo, hi)}-{max(lo, hi)}rpm"
+    return f" {lo}rpm"
+
+
+def _clean_cycling_header(step: dict[str, Any]) -> str:
+    import re
+    phase = (step.get("phase") or "MAIN").upper()
+    if phase == "WARMUP":
+        return "Warmup"
+    if phase == "COOLDOWN":
+        return "Cooldown"
+    if phase == "RECOVERY":
+        return "Erholung"
+    cleaned = re.sub(r"\s*\d+\s*/\s*\d+", "", str(step.get("title") or ""))
+    cleaned = re.sub(r"\d+", "", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return cleaned or "Intervall"
+
+
 def _build_intervals_dsl(workout: dict[str, Any], cycling_mode: str, ftp: int) -> str:
     lines: list[str] = []
     reasoning = (workout.get("coachReasoning") or "").strip()
@@ -354,9 +400,6 @@ def _build_intervals_dsl(workout: dict[str, Any], cycling_mode: str, ftp: int) -
     is_cycling = any(k in sport for k in ("CYCL", "BIKE", "RIDE"))
 
     for step in workout.get("steps") or []:
-        phase = (step.get("phase") or "MAIN").upper()
-        header = {"WARMUP": "Warmup", "COOLDOWN": "Cooldown", "INTERVAL": "Intervall", "RECOVERY": "Erholung / Trab"}.get(phase, step.get("title") or "Schritt")
-        lines.append(header)
         sec = int(step.get("durationSeconds") or 0)
         if sec >= 60 and sec % 60 == 0:
             dur = f"{sec // 60}m"
@@ -364,6 +407,16 @@ def _build_intervals_dsl(workout: dict[str, Any], cycling_mode: str, ftp: int) -
             dur = f"{sec // 60}m {sec % 60}s"
         else:
             dur = f"{sec}s"
+
+        if is_cycling and cycling_mode == "POWER":
+            lines.append(_clean_cycling_header(step))
+            lines.append(f"- {dur} {_cycling_ftp_target_dsl(step)}{_extract_cadence_dsl(step)}")
+            lines.append("")
+            continue
+
+        phase = (step.get("phase") or "MAIN").upper()
+        header = {"WARMUP": "Warmup", "COOLDOWN": "Cooldown", "INTERVAL": "Intervall", "RECOVERY": "Erholung / Trab"}.get(phase, step.get("title") or "Schritt")
+        lines.append(header)
         notes = (step.get("notes") or "").strip()
         title = (step.get("title") or "").strip()
         target_text = (step.get("targetPaceOrPower") or "").strip()
@@ -378,11 +431,7 @@ def _build_intervals_dsl(workout: dict[str, Any], cycling_mode: str, ftp: int) -
         z = int(step.get("targetHrZone") or 2)
         lo = int(step.get("targetHrBpmMin") or 120)
         hi = int(step.get("targetHrBpmMax") or 150)
-        if is_cycling and cycling_mode == "POWER" and ftp >= 100:
-            w_lo, w_hi = _power_zone_range(z, ftp)
-            target = f"{w_lo}-{w_hi}w power=3s"
-        else:
-            target = f"Z{z} HR {lo}-{hi}bpm"
+        target = f"Z{z} HR {lo}-{hi}bpm"
 
         if step.get("waitForLapPress"):
             prefix = title.replace("-", " ").strip()
@@ -428,8 +477,14 @@ async def push_intervals(workout_id: str) -> dict[str, Any]:
     if resp.status_code not in range(200, 300):
         raise HTTPException(status_code=502, detail=f"Intervals.icu HTTP {resp.status_code}: {resp.text[:300]}")
     saved = storage.mark_workout_synced(workout_id)
+    is_cycling_power = any(k in sport for k in ("CYCL", "BIKE", "RIDE")) and state["cyclingGuidanceMode"] == "POWER"
+    msg = (
+        f"Workout „{wk.get('title')}“ an Intervals.icu gesendet! Garmin Connect & MyWhoosh synchronisieren es automatisch."
+        if is_cycling_power
+        else f"Workout „{wk.get('title')}“ an Intervals.icu gesendet!"
+    )
     return {
-        "message": f"Workout „{wk.get('title')}“ an Intervals.icu gesendet!",
+        "message": msg,
         "state": _enrich_state(saved),
     }
 

@@ -16,7 +16,7 @@ Ein privates Android-Fitness-Dashboard (Jetpack Compose / Material 3) mit **Garm
   - Manuelle **Erledigt-Markierung** für Krafttrainings direkt im Kalender und in der Detailkarte.
   - Strenger **GAP-Soll-Ist-Abgleich** für geplante Lauf-Workouts zur dynamischen Schwellenpace-Anpassung.
 - **KI-Coach (Google Gemini):** Tägliches Briefing, Chat-Analyse und direkte Workout-Erstellung inkl. wählbarem Gemini-Modell per Dropdown.
-- **Uhr-Sync:** Direkter Push geplanter Workouts in Garmin Connect über **Intervals.icu** oder Export als `.FIT`-Datei.
+- **Uhr- & Indoor-Sync:** Direkter Push geplanter Workouts in Garmin Connect (sowie automatisch in **MyWhoosh** im ERG-Modus via `%FTP` & Rampen) über **Intervals.icu** oder Export als `.FIT`-Datei.
 - **Tagesvorschläge:** 3 flexible Tagesoptionen für **Laufen**, **Rennrad** und **Kraft**.
 - **Geführter Krafttrainings-Timer:** Vollbild-Timer mit 3-2-1-Countdown, Rundenanzeige, Audio-Signalen, Halbzeit-Hinweis (`SEITENWECHSEL`), Pause/`+15s`/Skip und direkter Erledigt-Speicherung.
 - **Responsive Tablet-Layouts:** Adaptive 2-Spalten-Ansichten und seitliche `NavigationRail` ab `600dp` (inkl. Aktivitäten Master-Detail).
@@ -38,6 +38,14 @@ Fertig gebaute APKs findest du unter [GitHub Releases](https://github.com/kirksl
 ## API-Keys einrichten
 
 Eine Schritt-für-Schritt-Anleitung für die eigenen Zugangsdaten (Garmin Personal API Key, Google Gemini API Key, Intervals.icu) findest du in [API_SETUP_GUIDE.md](API_SETUP_GUIDE.md).
+
+## Indoor-Radtraining mit MyWhoosh (via Intervals.icu)
+
+Strukturierte Rad-Workouts aus GarminPulse lassen sich ohne Umwege sowohl auf deiner Garmin-Uhr als auch in **MyWhoosh (ERG-Modus)** fahren:
+
+1. **Konten verbinden:** Auf der MyWhoosh-Website unter *Connections / Settings* einmalig mit **Intervals.icu** verknüpfen. Geplante Rad-Workouts der nächsten ~7 Tage erscheinen danach automatisch im MyWhoosh-Kalender.
+2. **Watt / FTP aktivieren:** In GarminPulse die Rad-Steuerung auf **Watt / FTP** stellen und denselben **FTP-Wert** in GarminPulse, Intervals.icu und MyWhoosh eintragen.
+3. **Automatischer Export:** Im Watt-Modus senden App und Web-Server saubere **`%FTP`-Zielwerte** inkl. progressiver Warmup-/Cooldown-Rampen (`ramp 50-65%`, `ramp 60-45%`) und nativer `rpm`-Kadenz-Tags – ohne störende Zahlen in Schritt-Titeln. Das funktioniert zuverlässig in **MyWhoosh (ERG)** und in **Garmin Connect**.
 
 ## Optionale Erweiterung: Raspberry Pi Sync & Web-Dashboard (`web-server/`)
 

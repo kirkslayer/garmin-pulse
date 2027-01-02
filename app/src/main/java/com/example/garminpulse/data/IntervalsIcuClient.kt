@@ -64,12 +64,62 @@ class IntervalsIcuClient {
             val code = conn.responseCode
             val responseText = readResponseBody(conn, code)
 
+            val isCyclingPower = workout.sportType.uppercase().let { it.contains("CYCL") || it.contains("BIKE") || it.contains("RIDE") } &&
+                cyclingGuidanceMode == CyclingGuidanceMode.POWER
             if (code in 200..299) {
-                "✅ Workout „${workout.title}“ an Intervals.icu gesendet! Garmin Connect & deine Uhr synchronisieren es automatisch."
+                if (isCyclingPower) {
+                    "✅ Workout „${workout.title}“ an Intervals.icu gesendet! Garmin Connect & MyWhoosh synchronisieren es automatisch."
+                } else {
+                    "✅ Workout „${workout.title}“ an Intervals.icu gesendet! Garmin Connect & deine Uhr synchronisieren es automatisch."
+                }
             } else {
                 throw IllegalStateException("Intervals.icu HTTP $code: $responseText")
             }
         }
+    }
+
+    private fun cyclingFtpTargetDsl(step: WorkoutStep): String = when (step.phase.uppercase()) {
+        "WARMUP" -> "ramp 50-65%"
+        "COOLDOWN" -> "ramp 60-45%"
+        "RECOVERY" -> "55%"
+        else -> {
+            if ("sweet" in "${step.title} ${step.notes}".lowercase()) {
+                "88%"
+            } else {
+                when (step.targetHrZone.coerceIn(1, 5)) {
+                    1 -> "55%"
+                    2 -> "68%"
+                    3 -> "82%"
+                    4 -> "96%"
+                    else -> "112%"
+                }
+            }
+        }
+    }
+
+    private fun extractCadenceDsl(step: WorkoutStep): String? {
+        val text = "${step.targetPaceOrPower} ${step.notes}"
+        val match = Regex("""(\d{2,3})\s*(?:[-–]\s*(\d{2,3}))?\s*rpm""", RegexOption.IGNORE_CASE).find(text) ?: return null
+        val lo = match.groupValues[1].toIntOrNull() ?: return null
+        if (lo !in 50..130) return null
+        val hiRaw = match.groupValues[2].toIntOrNull()
+        return if (hiRaw != null && hiRaw in 50..130 && hiRaw != lo) {
+            "${minOf(lo, hiRaw)}-${maxOf(lo, hiRaw)}rpm"
+        } else {
+            "${lo}rpm"
+        }
+    }
+
+    private fun cleanCyclingHeader(step: WorkoutStep): String = when (step.phase.uppercase()) {
+        "WARMUP" -> "Warmup"
+        "COOLDOWN" -> "Cooldown"
+        "RECOVERY" -> "Erholung"
+        else -> step.title
+            .replace(Regex("""\s*\d+\s*/\s*\d+"""), "")
+            .replace(Regex("""\d+"""), "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+            .ifBlank { "Intervall" }
     }
 
     private fun buildIntervalsWorkoutDsl(
@@ -79,9 +129,31 @@ class IntervalsIcuClient {
         ftpWatts: Int,
     ): String {
         val sb = StringBuilder()
-        sb.append(workout.coachReasoning).append("\n\n")
+        if (workout.coachReasoning.isNotBlank()) {
+            sb.append(workout.coachReasoning.trim()).append("\n\n")
+        }
+
+        val isStrength = workout.sportType.uppercase().contains("STRENGTH")
+        val isRunning = workout.sportType.uppercase().contains("RUN")
+        val isCycling = workout.sportType.uppercase().let { it.contains("CYCL") || it.contains("BIKE") || it.contains("RIDE") }
 
         for (step in workout.steps) {
+            val durationStr = if (step.durationSeconds >= 60 && step.durationSeconds % 60 == 0) {
+                "${step.durationSeconds / 60}m"
+            } else if (step.durationSeconds >= 60) {
+                "${step.durationSeconds / 60}m ${step.durationSeconds % 60}s"
+            } else {
+                "${step.durationSeconds}s"
+            }
+
+            if (isCycling && cyclingGuidanceMode == CyclingGuidanceMode.POWER) {
+                sb.append(cleanCyclingHeader(step)).append("\n")
+                val ftpTarget = cyclingFtpTargetDsl(step)
+                val cadenceTag = extractCadenceDsl(step)?.let { " $it" }.orEmpty()
+                sb.append("- $durationStr $ftpTarget$cadenceTag\n\n")
+                continue
+            }
+
             val stepName = when (step.phase) {
                 "WARMUP" -> "Warmup"
                 "COOLDOWN" -> "Cooldown"
@@ -91,18 +163,6 @@ class IntervalsIcuClient {
             }
             sb.append(stepName).append("\n")
 
-            val durationStr = if (step.durationSeconds >= 60 && step.durationSeconds % 60 == 0) {
-                "${step.durationSeconds / 60}m"
-            } else if (step.durationSeconds >= 60) {
-                "${step.durationSeconds / 60}m ${step.durationSeconds % 60}s"
-            } else {
-                "${step.durationSeconds}s"
-            }
-
-            val isStrength = workout.sportType.uppercase().contains("STRENGTH")
-            val isRunning = workout.sportType.uppercase().contains("RUN")
-            val isCycling = workout.sportType.uppercase().let { it.contains("CYCL") || it.contains("BIKE") || it.contains("RIDE") }
-
             if (isStrength) {
                 val repInfo = if (step.targetPaceOrPower.isNotBlank()) " (${step.targetPaceOrPower})" else ""
                 val noteStr = if (step.notes.isNotBlank()) " - ${step.notes}" else ""
@@ -111,10 +171,6 @@ class IntervalsIcuClient {
             }
 
             val targetStr = when {
-                isCycling && cyclingGuidanceMode == CyclingGuidanceMode.POWER && ftpWatts >= 100 -> {
-                    val (wMin, wMax) = getCyclingPowerZoneRange(step.targetHrZone, ftpWatts)
-                    "${wMin}-${wMax}w power=3s"
-                }
                 isRunning && guidanceMode == TargetGuidanceMode.PACE && step.targetPaceOrPower.isNotBlank() -> {
                     val cleanPace = step.targetPaceOrPower.replace("/km", "").trim()
                     if (cleanPace.contains(":")) "$cleanPace/km" else "Z${step.targetHrZone} HR ${step.targetHrBpmMin}-${step.targetHrBpmMax}bpm"
